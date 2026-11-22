@@ -1,0 +1,18 @@
+[project]
+name = "hr-data-service"
+version = "1.0.0"
+description = "HR Data Service - owns relational HR data (independent deployment)"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "pydantic>=2.10",
+    "pydantic-settings>=2.7",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30",
+    "psycopg[binary]>=3.2",
+    "alembic>=1.14",
+    "httpx>=0.28",
+]
+
+[project.scripts]
+hr-data-service = "app.main:app"

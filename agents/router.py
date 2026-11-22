@@ -1,0 +1,181 @@
+import json
+import re
+
+from agents.llm.base import LLMProvider
+from agents.models import SupervisorPlan
+from agents.observability import track
+
+ROUTES = {"structured", "policy", "hybrid", "report"}
+STEPS = {"structured", "department_counts", "certification_counts", "policy", "report"}
+
+STRUCTURED_HINTS = (
+    "tell me about",
+    "details for",
+    "profile of",
+    "who is",
+    "look up employee",
+    "find employee",
+    "employee details",
+    "show me employee",
+    "location",
+    "office",
+    "city",
+    "country",
+    "position",
+    "job title",
+    "leave balance",
+    "remaining leave",
+    "manager",
+    "reports to",
+    "reporting",
+    "enrollment",
+    "enrolled",
+    "how many",
+    "which employees",
+    "expiring",
+    "certification",
+    "skill",
+    "python",
+    "azure",
+    "turnover",
+    "training",
+    "on leave",
+    "department",
+    "headcount",
+    "experience with",
+)
+POLICY_HINTS = (
+    "policy",
+    "policies",
+    "procedure",
+    "onboarding",
+    "entitled",
+    "entitlement",
+    "annual leave",
+    "parental leave",
+    "how much leave",
+    "how many days",
+    "request parental",
+    "reimbursement",
+    "expense",
+    "travel",
+    "rule",
+)
+DRAFT_HINTS = ("draft", "write an email", "write a message", "compose")
+REPORT_HINTS = ("hr report", "generate a report", "full report")
+EMPLOYEE_NUMBER_HINT = re.compile(r"\bEMP\d{4,8}\b", re.IGNORECASE)
+
+
+def extract_json(text: str) -> dict:
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1 or end <= start:
+        msg = "Model response did not contain JSON"
+        raise ValueError(msg)
+    payload = json.loads(text[start : end + 1])
+    if not isinstance(payload, dict):
+        msg = "Model response must be a JSON object"
+        raise ValueError(msg)
+    return payload
+
+
+class QuestionRouter:
+    def __init__(self, llm: LLMProvider) -> None:
+        self._llm = llm
+
+    @track(name="router.route", tags=["router"], create_duplicate_root_span=False)
+    async def route(self, question: str) -> str:
+        if self._llm.available:
+            try:
+                response = await self._llm.generate(
+                    [
+                        {
+                            "role": "system",
+                            "content": (
+                                "Classify the HR question. Reply with JSON only: "
+                                '{"route": "structured|policy|hybrid|report"}. '
+                                "structured = employee data query, policy = policy knowledge, "
+                                "hybrid = needs both, report = multi-attribute HR report."
+                            ),
+                        },
+                        {"role": "user", "content": question},
+                    ],
+                    max_tokens=64,
+                )
+                route = str(extract_json(response.text).get("route", ""))
+                if route in ROUTES:
+                    return route
+            except (ValueError, json.JSONDecodeError):
+                pass
+        return self._rule_route(question)
+
+    @track(name="router.plan", tags=["router"], create_duplicate_root_span=False)
+    async def plan(self, question: str) -> SupervisorPlan:
+        route = await self.route(question)
+        fallback = self._rule_steps(question, route)
+        if len(fallback) > 1:
+            resolved = "hybrid" if "policy" in fallback else "structured"
+            return SupervisorPlan(route=resolved, steps=fallback)
+        if self._llm.available:
+            try:
+                response = await self._llm.generate(
+                    [
+                        {
+                            "role": "system",
+                            "content": (
+                                "You are a supervisor deciding which data collectors are needed. "
+                                "Reply with JSON only: "
+                                '{"steps": ["<name>", ...]}. '
+                                "Allowed names: structured, department_counts, "
+                                "certification_counts, policy, report. "
+                                "Use more than one step only when the question clearly needs "
+                                "several datasets that must be combined."
+                            ),
+                        },
+                        {"role": "user", "content": question},
+                    ],
+                    max_tokens=200,
+                )
+                steps = [str(step) for step in extract_json(response.text).get("steps", [])]
+                if steps and len(steps) <= 4 and all(step in STEPS for step in steps):
+                    return SupervisorPlan(route=route, steps=steps)
+            except (ValueError, json.JSONDecodeError):
+                pass
+        return SupervisorPlan(route=route, steps=fallback)
+
+    @staticmethod
+    def _rule_steps(question: str, route: str) -> list[str]:
+        lowered = question.lower()
+        average_requested = any(
+            term in lowered
+            for term in ("average", "avg", "per person", "per employee", "per head", "each person")
+        )
+        certification_requested = "certification" in lowered or "certifications" in lowered
+        department_requested = "department" in lowered or "departments" in lowered
+        if certification_requested and department_requested:
+            if average_requested:
+                return ["department_counts", "certification_counts"]
+            return ["certification_counts"]
+        if route == "hybrid":
+            return ["structured", "policy"]
+        if route == "report":
+            return ["report"]
+        if route == "policy":
+            return ["policy"]
+        return ["structured"]
+
+    def _rule_route(self, question: str) -> str:
+        lowered = question.lower()
+        structured = any(hint in lowered for hint in STRUCTURED_HINTS) or bool(
+            EMPLOYEE_NUMBER_HINT.search(question)
+        )
+        policy = any(hint in lowered for hint in POLICY_HINTS)
+        if any(hint in lowered for hint in REPORT_HINTS):
+            return "report"
+        if any(hint in lowered for hint in DRAFT_HINTS):
+            return "policy"
+        if structured and policy:
+            return "hybrid"
+        if structured:
+            return "structured"
+        return "policy"

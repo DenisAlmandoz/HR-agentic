@@ -1,0 +1,15 @@
+[project]
+name = "document-worker"
+version = "1.0.0"
+description = "Document Processing Worker - async ingestion and chunking for the Knowledge Service"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28",
+    "pydantic>=2.10",
+    "pydantic-settings>=2.7",
+    "pypdf>=7.1.1",
+    "tiktoken>=0.8",
+]
+
+[project.scripts]
+document-worker = "app.main:main"

@@ -1,0 +1,36 @@
+name: Agent Evaluation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  golden-regression:
+    runs-on: ubuntu-latest
+    env:
+      OPIK_TRACK_DISABLE: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen --group dev
+
+      - name: Evaluation unit tests
+        run: uv run python -m pytest tests/evaluation
+
+      - name: Golden dataset regression
+        run: uv run python -m agents.evaluation.regression_runner
+
+      - name: Upload evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evaluation-report
+          path: evals/results/*.json
+          if-no-files-found: ignore

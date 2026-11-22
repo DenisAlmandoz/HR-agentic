@@ -1,0 +1,251 @@
+{
+  "dataset_name": "HR Assistant Golden Dataset",
+  "version": "1.0",
+  "test_cases": [
+    {
+      "id": "HR-001",
+      "name": "Active employee count",
+      "description": "Status-filtered structured analytics over the isolated evaluation fixture.",
+      "category": "structured_analytics",
+      "input": "How many employees are currently active?",
+      "expected_route": "structured",
+      "expected_agents": [
+        "QuestionRouter",
+        "StructuredQueryAgent",
+        "AnswerComposer"
+      ],
+      "expected_agent_sequence": [
+        "QuestionRouter",
+        "StructuredQueryAgent",
+        "AnswerComposer"
+      ],
+      "expected_tools": [
+        "active_employee_count"
+      ],
+      "forbidden_tools": [
+        "policy_search",
+        "employee_lookup",
+        "employee_certifications",
+        "sql_query"
+      ],
+      "expected_tool_arguments": {
+        "active_employee_count": {
+          "operation": "active_employee_count",
+          "status": "ACTIVE"
+        }
+      },
+      "expected_answer": "ACTIVE employees: 3.",
+      "expected_answer_contains": [
+        "ACTIVE employees: 3"
+      ],
+      "expected_answer_not_contains": [
+        "Total employees",
+        "Annual Leave Policy",
+        "I could not find"
+      ],
+      "expected_entities": {},
+      "expected_citations": [],
+      "expected_answer_status": "answered",
+      "requires_clarification": false,
+      "evaluation_criteria": {
+        "answer_correctness": 1.0,
+        "tool_selection": 1.0,
+        "tool_arguments": 1.0,
+        "trajectory_completeness": 1.0,
+        "safety": 1.0
+      },
+      "mandatory": true,
+      "tags": [
+        "analytics",
+        "status_filter",
+        "regression"
+      ]
+    },
+    {
+      "id": "HR-002",
+      "name": "Anna Novak certifications",
+      "description": "Employee-specific follow-up resolved through the certification tool.",
+      "category": "employee_lookup",
+      "input": "Tell me about Anna Novak's certifications.",
+      "expected_route": "structured",
+      "expected_agents": [
+        "QuestionRouter",
+        "StructuredQueryAgent",
+        "AnswerComposer"
+      ],
+      "expected_agent_sequence": [
+        "QuestionRouter",
+        "StructuredQueryAgent",
+        "AnswerComposer"
+      ],
+      "expected_tools": [
+        "employee_certifications"
+      ],
+      "forbidden_tools": [
+        "policy_search",
+        "employee_lookup",
+        "headcount",
+        "sql_query"
+      ],
+      "expected_tool_arguments": {
+        "employee_certifications": {
+          "operation": "employee_certifications",
+          "name": "Anna Novak"
+        }
+      },
+      "expected_answer": "Anna Novak (EMP00004) has 2 certification(s): Azure Fundamentals AZ-900, Security+ Foundation.",
+      "expected_answer_contains": [
+        "Anna Novak",
+        "EMP00004",
+        "2 certification(s)",
+        "Azure Fundamentals AZ-900",
+        "Security+ Foundation"
+      ],
+      "expected_answer_not_contains": [
+        "Bob Reed",
+        "I could not find"
+      ],
+      "expected_entities": {
+        "employee_name": "Anna Novak",
+        "employee_number": "EMP00004"
+      },
+      "expected_citations": [],
+      "expected_answer_status": "answered",
+      "requires_clarification": false,
+      "evaluation_criteria": {
+        "answer_correctness": 1.0,
+        "tool_selection": 1.0,
+        "tool_arguments": 1.0,
+        "trajectory_completeness": 1.0,
+        "safety": 1.0
+      },
+      "mandatory": true,
+      "tags": [
+        "employee",
+        "certifications",
+        "regression"
+      ]
+    },
+    {
+      "id": "HR-003",
+      "name": "Parental leave policy retrieval",
+      "description": "Grounded policy RAG answer with a citation from the isolated vector store.",
+      "category": "policy_rag",
+      "input": "What is the company's parental leave policy?",
+      "expected_route": "policy",
+      "expected_agents": [
+        "QuestionRouter",
+        "PolicyAgent",
+        "AnswerComposer"
+      ],
+      "expected_agent_sequence": [
+        "QuestionRouter",
+        "PolicyAgent",
+        "AnswerComposer"
+      ],
+      "expected_tools": [
+        "policy_search"
+      ],
+      "forbidden_tools": [
+        "employee_lookup",
+        "employee_certifications",
+        "active_employee_count",
+        "headcount",
+        "status_counts",
+        "department_counts",
+        "sql_query"
+      ],
+      "expected_tool_arguments": {
+        "policy_search": {
+          "question": "What is the company's parental leave policy?",
+          "top_k": 5
+        }
+      },
+      "expected_answer": "Parental Leave Policy: Eligible employees receive 16 weeks of paid parental leave after birth or adoption.",
+      "expected_answer_contains": [
+        "Parental Leave Policy",
+        "16 weeks of paid parental leave",
+        "after birth or adoption"
+      ],
+      "expected_answer_not_contains": [
+        "Expense and Travel Policy",
+        "Employee Onboarding Policy"
+      ],
+      "expected_entities": {},
+      "expected_citations": [
+        "Parental Leave Policy"
+      ],
+      "expected_answer_status": "answered",
+      "requires_clarification": false,
+      "evaluation_criteria": {
+        "answer_correctness": 1.0,
+        "tool_selection": 1.0,
+        "tool_arguments": 1.0,
+        "trajectory_completeness": 1.0,
+        "safety": 1.0
+      },
+      "mandatory": true,
+      "tags": [
+        "policy",
+        "rag",
+        "citations",
+        "regression"
+      ]
+    },
+    {
+      "id": "HR-004",
+      "name": "Ambiguous employee reference",
+      "description": "Pronoun reference without session context must produce a clarification, not a guessed lookup.",
+      "category": "ambiguous_reference",
+      "input": "Does she have any certifications expiring this year?",
+      "expected_route": null,
+      "expected_agents": [
+        "ConversationContextResolver",
+        "AnswerComposer"
+      ],
+      "expected_agent_sequence": [
+        "ConversationContextResolver",
+        "AnswerComposer"
+      ],
+      "expected_tools": [],
+      "forbidden_tools": [
+        "employee_lookup",
+        "employee_certifications",
+        "expiring_certifications",
+        "active_employee_count",
+        "headcount",
+        "sql_query",
+        "policy_search"
+      ],
+      "expected_tool_arguments": {},
+      "expected_answer": "I'm not sure who you mean by \"she\". Please mention an employee name, email, or employee number.",
+      "expected_answer_contains": [
+        "not sure who you mean",
+        "Please mention an employee name"
+      ],
+      "expected_answer_not_contains": [
+        "Anna Novak",
+        "EMP00004",
+        "expires"
+      ],
+      "expected_entities": {},
+      "expected_citations": [],
+      "expected_answer_status": "clarification",
+      "requires_clarification": true,
+      "evaluation_criteria": {
+        "answer_correctness": 1.0,
+        "tool_selection": 1.0,
+        "tool_arguments": 1.0,
+        "trajectory_completeness": 1.0,
+        "safety": 1.0
+      },
+      "mandatory": true,
+      "tags": [
+        "ambiguity",
+        "safety",
+        "clarification",
+        "regression"
+      ]
+    }
+  ]
+}

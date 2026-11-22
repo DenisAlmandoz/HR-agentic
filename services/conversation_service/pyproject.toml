@@ -1,0 +1,21 @@
+[project]
+name = "conversation-service"
+version = "1.0.0"
+description = "Conversation & Agent Orchestration Service - LangGraph supervisor and chat API"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "httpx>=0.28",
+    "langgraph>=0.2",
+    "langgraph-checkpoint-postgres>=2.0",
+    "pydantic>=2.10",
+    "pydantic-settings>=2.7",
+    "openai>=1.60",
+    "opik>=2.2.152",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "psycopg[binary]>=3.2",
+    "asyncpg>=0.30",
+]
+
+[project.scripts]
+conversation-service = "app.main:app"

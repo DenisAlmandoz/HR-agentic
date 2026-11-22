@@ -1,0 +1,37 @@
+[
+  {
+    "file": "annual-leave-policy.pdf",
+    "title": "Annual Leave Policy",
+    "category": "leave",
+    "version": "1.0",
+    "effective_date": "2025-01-01"
+  },
+  {
+    "file": "parental-leave-policy.pdf",
+    "title": "Parental Leave Policy",
+    "category": "leave",
+    "version": "1.0",
+    "effective_date": "2025-02-01"
+  },
+  {
+    "file": "employee-onboarding-policy.pdf",
+    "title": "Employee Onboarding Policy",
+    "category": "onboarding",
+    "version": "1.0",
+    "effective_date": "2025-03-01"
+  },
+  {
+    "file": "certification-renewal-policy.pdf",
+    "title": "Certification Renewal Policy",
+    "category": "development",
+    "version": "1.0",
+    "effective_date": "2025-04-01"
+  },
+  {
+    "file": "expense-and-travel-policy.pdf",
+    "title": "Expense and Travel Policy",
+    "category": "finance",
+    "version": "1.0",
+    "effective_date": "2025-05-01"
+  }
+]
