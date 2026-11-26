@@ -2,7 +2,7 @@ import json
 
 import pytest
 from agents.evaluation.dataset_loader import REGISTERED_TOOL_NAMES, DatasetLoader
-from agents.router import ROUTES
+from agents.question_router_agent import ROUTES
 
 
 def test_golden_dataset_loads_and_validates() -> None:

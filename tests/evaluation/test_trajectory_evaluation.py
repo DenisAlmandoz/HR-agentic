@@ -22,8 +22,8 @@ def make_case(**overrides) -> GoldenTestCase:
         "category": "structured_analytics",
         "input": "How many employees are currently active?",
         "expected_route": "structured",
-        "expected_agents": ["QuestionRouter", "StructuredQueryAgent", "AnswerComposer"],
-        "expected_agent_sequence": ["QuestionRouter", "StructuredQueryAgent", "AnswerComposer"],
+        "expected_agents": ["QuestionRouterAgent", "StructuredQueryAgent", "AnswerComposerAgent"],
+        "expected_agent_sequence": ["QuestionRouterAgent", "StructuredQueryAgent", "AnswerComposerAgent"],
         "expected_tools": ["active_employee_count"],
         "expected_answer_status": "answered",
     }
@@ -57,7 +57,7 @@ def test_collector_builds_typed_trajectory_in_event_order() -> None:
     )
 
     assert trajectory.step_count == 2
-    assert trajectory.agents_executed == ["QuestionRouter", "AnswerComposer"]
+    assert trajectory.agents_executed == ["QuestionRouterAgent", "AnswerComposerAgent"]
     assert trajectory.tools_executed == ["active_employee_count"]
     assert trajectory.tool_calls[0].arguments == {"status": "ACTIVE"}
     assert trajectory.errors == []

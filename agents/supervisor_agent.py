@@ -140,7 +140,7 @@ class SupervisorAgent:
             steps = plan.steps[:4]
             self._observer.record(
                 ExecutionEvent(
-                    name="QuestionRouter.plan",
+                    name="QuestionRouterAgent.plan",
                     kind=EventKind.ROUTE,
                     arguments={"question": state["question"]},
                     metadata={"route": plan.route, "steps": steps},

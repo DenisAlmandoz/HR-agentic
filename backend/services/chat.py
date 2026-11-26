@@ -1,5 +1,5 @@
-from agents.graph import HRAssistantGraph
 from agents.observability import track
+from agents.supervisor_agent import SupervisorAgent
 from rel_database.repositories.audit import AuditRepository
 
 from backend.core.errors import AgentError
@@ -12,7 +12,7 @@ from backend.services.conversation_sessions import ConversationSessionService
 class ChatService:
     def __init__(
         self,
-        graph: HRAssistantGraph,
+        graph: SupervisorAgent,
         audit: AuditRepository,
         sessions: ConversationSessionService,
         history: ConversationHistoryService,
@@ -73,11 +73,7 @@ class ChatService:
         if data is None:
             collected = state.get("collected") or {}
             if isinstance(collected, dict):
-                data = (
-                    collected.get("structured")
-                    or collected.get("department_counts")
-                    or collected.get("certification_counts")
-                )
+                data = collected.get("structured")
         if data is not None and not isinstance(data, (dict, list)):
             data = str(data)
 

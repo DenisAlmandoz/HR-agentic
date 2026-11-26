@@ -1,8 +1,8 @@
 import datetime as dt
 
 from agents.llm.base import LLMProvider
-from agents.tools.analytics import EmployeeAnalyticsService
-from agents.tools.sql import SqlQueryTool, _validate_sql
+from agents.services.employee_analytics_service import EmployeeAnalyticsService
+from agents.tools.sql_query_tool import SqlQueryTool, _validate_sql
 from rel_database.repositories.employee import EmployeeRepository
 
 

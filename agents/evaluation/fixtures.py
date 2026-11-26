@@ -34,19 +34,18 @@ from vector_database.base import VectorDocument
 from vector_database.embeddings import DeterministicEmbeddings
 from vector_database.memory import InMemoryVectorStore
 
-from agents.certifications import CertificationCountsAgent
-from agents.composer import AnswerComposer
-from agents.graph import HRAssistantGraph
+from agents.answer_composer_agent import AnswerComposerAgent
 from agents.llm.base import LLMProvider
 from agents.memory import ConversationContextResolver, EntityResolver
-from agents.policy import PolicyAgent
-from agents.router import QuestionRouter
-from agents.structured import StructuredQueryAgent
+from agents.policy_agent import PolicyAgent
+from agents.question_router_agent import QuestionRouterAgent
+from agents.report_agent import ReportAgent
+from agents.services.employee_analytics_service import EmployeeAnalyticsService
+from agents.services.policy_service import PolicyService
+from agents.structured_query_agent import StructuredQueryAgent
+from agents.supervisor_agent import SupervisorAgent
 from agents.telemetry import ExecutionObserver
-from agents.tools.analytics import EmployeeAnalyticsService
-from agents.tools.policy import PolicyService
-from agents.tools.report import ReportService
-from agents.tools.sql import SqlQueryTool
+from agents.tools.sql_query_tool import SqlQueryTool
 
 EMPLOYEE_NUMBER = "EMP00004"
 EMPLOYEE_NAME = "Anna Novak"
@@ -71,7 +70,7 @@ class GoldenFixture:
     employee_ids: dict[str, UUID]
     policy_ids: dict[str, UUID]
 
-    def build_graph(self, observer: ExecutionObserver) -> HRAssistantGraph:
+    def build_graph(self, observer: ExecutionObserver) -> SupervisorAgent:
         repository = EmployeeRepository(self.session)
         analytics = EmployeeAnalyticsService(repository)
         policies = PolicyService(PolicyRepository(self.session), self.vector_store)
@@ -80,18 +79,17 @@ class GoldenFixture:
             return await repository.lookup_employees(name=name, limit=5)
 
         resolver = ConversationContextResolver(EntityResolver(lookup_by_name), self.llm)
-        return HRAssistantGraph(
-            router=QuestionRouter(self.llm),
+        return SupervisorAgent(
+            router=QuestionRouterAgent(self.llm),
             structured=StructuredQueryAgent(
                 analytics,
                 self.llm,
                 SqlQueryTool(self.session, self.llm),
                 observer=observer,
             ),
-            certifications=CertificationCountsAgent(analytics),
             policy=PolicyAgent(policies, observer=observer),
-            composer=AnswerComposer(self.llm),
-            report=ReportService(analytics, policies, self.exporter),
+            composer=AnswerComposerAgent(self.llm),
+            report=ReportAgent(analytics, policies, self.exporter),
             context_resolver=resolver,
             checkpointer=self.checkpointer,
             observer=observer,

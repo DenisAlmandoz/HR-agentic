@@ -1,7 +1,7 @@
 from datetime import date
 from uuid import UUID
 
-from agents.tools.analytics import EmployeeAnalyticsService
+from agents.services.employee_analytics_service import EmployeeAnalyticsService
 from backend.core.security import Principal, Role, require_role
 from fastapi import APIRouter, Depends, Query
 from hr_services_common.contracts import (

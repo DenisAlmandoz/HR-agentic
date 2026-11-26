@@ -1,6 +1,6 @@
 import datetime as dt
 
-from agents.composer import NO_POLICY_ANSWER
+from agents.answer_composer_agent import NO_POLICY_ANSWER
 from fastapi.testclient import TestClient
 
 
@@ -67,7 +67,7 @@ def test_chat_employee_display_string_routes_to_structured(
     assert payload["route"] == "structured"
 
 
-def test_chat_supervisor_collects_two_datasets(
+def test_chat_certification_averages_use_single_structured_step(
     client: TestClient, viewer_headers, sample_data
 ) -> None:
     response = client.post(
@@ -82,7 +82,10 @@ def test_chat_supervisor_collects_two_datasets(
     )
     assert response.status_code == 200
     payload = response.json()
-    assert [step["agent"] for step in payload["steps"]] == ["structured", "certifications"]
+    assert [step["agent"] for step in payload["steps"]] == ["structured"]
+    assert [step["operation"] for step in payload["steps"]] == [
+        "certification_counts_by_department"
+    ]
     assert "Average certifications per employee by department" in payload["answer"]
     averages = {
         row["department"]: row["avg_certifications_per_employee"] for row in payload["data"]

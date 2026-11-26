@@ -8,8 +8,8 @@ from rel_database.schemas.analytics import convert_to_json
 from agents.llm.base import LLMProvider
 from agents.models import OperationName, QueryPlan, SqlResult, ToolResult
 from agents.observability import track
-from agents.telemetry import EventKind, EventTimer, ExecutionObserver, NullObserver
 from agents.services.employee_analytics_service import AnalyticsProvider
+from agents.telemetry import EventKind, EventTimer, ExecutionObserver, NullObserver
 from agents.tools.sql_query_tool import SqlQueryTool
 
 KNOWN_SKILLS = (
@@ -266,7 +266,7 @@ class StructuredQueryAgent:
     @track(name="structured.plan", type="llm", tags=["llm"], create_duplicate_root_span=False)
     async def _plan(self, question: str) -> QueryPlan:
         if self._llm.available:
-            from agents.router import extract_json
+            from agents.question_router_agent import extract_json
 
             try:
                 response = await self._llm.generate(

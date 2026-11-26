@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from agents.tools.analytics import EmployeeAnalyticsService
+from agents.services.employee_analytics_service import EmployeeAnalyticsService
 from fastapi import APIRouter, Depends, Query
 from rel_database.enums import EmploymentStatus
 from rel_database.schemas.employee import EmployeeDetail, EmployeeList

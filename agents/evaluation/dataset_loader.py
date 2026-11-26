@@ -4,22 +4,22 @@ from pydantic import ValidationError
 
 from agents.evaluation.models import GoldenDataset, GoldenTestCase
 from agents.models import OperationName
-from agents.router import ROUTES
+from agents.question_router_agent import ROUTES
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATASET_PATH = PROJECT_ROOT / "evals" / "datasets" / "hr_golden_dataset.json"
 DEFAULT_RESULTS_DIR = PROJECT_ROOT / "evals" / "results"
 
-COLLECTOR_TOOLS = {"certification_counts", "policy_search", "report"}
+COLLECTOR_TOOLS = {"policy_search", "report"}
 REGISTERED_TOOL_NAMES = {operation.value for operation in OperationName} | COLLECTOR_TOOLS
 KNOWN_AGENT_NAMES = {
-    "AnswerComposer",
-    "CertificationCountsAgent",
+    "AnswerComposerAgent",
     "ConversationContextResolver",
     "PolicyAgent",
-    "QuestionRouter",
-    "ReportService",
+    "QuestionRouterAgent",
+    "ReportAgent",
     "StructuredQueryAgent",
+    "SupervisorAgent",
 }
 
 

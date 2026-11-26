@@ -2,7 +2,7 @@ from agents.llm.base import LLMProvider
 from agents.memory.entities import EntityResolver
 from agents.memory.models import ContextResolution, ConversationContext
 from agents.observability import track
-from agents.router import extract_json
+from agents.question_router_agent import extract_json
 
 
 class ConversationContextResolver:

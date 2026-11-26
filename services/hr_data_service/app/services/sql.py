@@ -1,5 +1,5 @@
 from agents.models import SqlResult
-from agents.tools.sql import _validate_sql
+from agents.tools.sql_query_tool import _validate_sql
 from hr_services_common.contracts import SqlExecutionResponse
 from pydantic_core import to_jsonable_python
 from sqlalchemy import text

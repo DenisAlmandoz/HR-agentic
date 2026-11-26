@@ -1,7 +1,7 @@
-from agents.tools.report import ReportService
+from agents.report_agent import ReportAgent
 
 from app.core.container import ConversationContext
 
 
-def build_report_service(context: ConversationContext) -> ReportService:
-    return ReportService(context.hr_data, context.knowledge, context.exporter)
+def build_report_service(context: ConversationContext) -> ReportAgent:
+    return ReportAgent(context.hr_data, context.knowledge, context.exporter)

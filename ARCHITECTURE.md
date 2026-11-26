@@ -26,15 +26,14 @@ flowchart LR
         DI["AppContext<br/>settings, DB, LLM, embeddings, exporter"] -.-> Routes
     end
 
-    ChatSvc --> Graph["HRAssistantGraph<br/>LangGraph supervisor loop"]
+    ChatSvc --> Graph["SupervisorAgent<br/>LangGraph supervisor loop"]
 
     subgraph Agents["Agent layer"]
-        Graph --> Router["QuestionRouter"]
+        Graph --> Router["QuestionRouterAgent"]
         Graph --> Structured["StructuredQueryAgent"]
-        Graph --> Certs["CertificationCountsAgent"]
         Graph --> PolicyAgent["PolicyAgent"]
-        Graph --> Report["ReportService"]
-        Graph --> Composer["AnswerComposer"]
+        Graph --> Report["ReportAgent"]
+        Graph --> Composer["AnswerComposerAgent"]
         Structured --> SQLTool["SqlQueryTool"]
     end
 
@@ -71,7 +70,7 @@ flowchart TD
     Browser["React/Vite UI<br/>localhost:5173"] -->|"X-API-Key + /v1/*"| Conv["conversation-service<br/>localhost:8080"]
 
     subgraph ConvProc["conversation-service"]
-        Conv --> Graph["HRAssistantGraph + tools"]
+        Conv --> Graph["SupervisorAgent + tools"]
         Conv --> Convs["conversations + audit + checkpoints"]
         Conv --> Proxy["legacy REST proxy"]
     end
@@ -132,11 +131,11 @@ sequenceDiagram
     participant API as POST /v1/chat
     participant Auth as APIKeyManager
     participant Chat as ChatService
-    participant Graph as HRAssistantGraph
-    participant Router as QuestionRouter
-    participant Tools as Collector agents/tools
+    participant Graph as SupervisorAgent
+    participant Router as QuestionRouterAgent
+    participant Tools as Collector agents
     participant Data as DB + Chroma
-    participant Composer as AnswerComposer
+    participant Composer as AnswerComposerAgent
 
     UI->>API: {question}, X-API-Key
     API->>Auth: authenticate + require_role(HR_VIEWER)
@@ -276,7 +275,7 @@ erDiagram
 - `EmployeeRepository` implements all employee filters, lookups, department/status counts, certification analytics, skill matching, active leave, turnover, and training completions.
 - `PolicyRepository` handles active policies, hash-based deduplication, chunks, and ingestion jobs.
 - `AuditRepository` records actor/action/resource details.
-- `agents/tools/analytics.py::EmployeeAnalyticsService` wraps repository results and converts ORM objects into Pydantic DTOs via `rel_database/schemas/analytics.py::convert_to_json`.
+- `agents/services/employee_analytics_service.py::EmployeeAnalyticsService` wraps repository results and converts ORM objects into Pydantic DTOs via `rel_database/schemas/analytics.py::convert_to_json`.
 
 ### 6.3 Seed data
 
@@ -291,7 +290,7 @@ erDiagram
 - `vector_database/ingestion/chunking.py` performs word-based chunking with overlap.
 - `vector_database/ingestion/documents.py` reads `docs/policies/manifest.json` and extracts PDF text with `pypdf`.
 - `vector_database/ingestion/pipeline.py::IngestionPipeline` fingerprints content, deduplicates policies by hash, writes `HRPolicy`/`PolicyChunk` rows, tracks `IngestionJob`, and upserts vectors.
-- `agents/tools/policy.py::PolicyService.search` filters hits to documents with a `policy_id`, drops non-positive scores, and applies a relative threshold of `max(0.01, best_score * 0.5)`.
+- `agents/services/policy_service.py::PolicyService.search` filters hits to documents with a `policy_id`, drops non-positive scores, and applies a relative threshold of `max(0.01, best_score * 0.5)`.
 
 Seeded policies: Annual Leave, Parental Leave, Employee Onboarding, Certification Renewal, and Expense and Travel.
 
@@ -370,7 +369,7 @@ flowchart TD
     JSON["evals/datasets/hr_golden_dataset.json"] --> LOAD["DatasetLoader<br/>validates ids/routes/tools/agents"]
     LOAD --> RUN["RegressionRunner"]
     FIX["agents/evaluation/fixtures.py<br/>in-memory sqlite + deterministic embeddings<br/>no LLM, no production data"] --> EXEC
-    RUN --> EXEC["GraphAgentExecutor<br/>real HRAssistantGraph + isolated thread_id"]
+    RUN --> EXEC["GraphAgentExecutor<br/>real SupervisorAgent + isolated thread_id"]
     EXEC --> OBS["agents/telemetry.py<br/>ExecutionObserver / ExecutionEvent"]
     OBS --> COL["TrajectoryCollector<br/>typed TrajectoryRecord"]
     EXEC --> STATE["AgentState<br/>answer, route, citations"]
@@ -399,7 +398,7 @@ Core modules live in `agents/evaluation/`:
 | `telemetry.py` (`agents/`) | Neutral `ExecutionEvent`, `ExecutionObserver`, `NullObserver`, sanitization helpers. |
 | `trajectory_collector.py` | Converts runtime events to an ordered `TrajectoryRecord`. |
 | `fixtures.py` | Isolated SQLite + in-memory vector fixture; seeds synthetic employee `EMP00004` (Anna Novak) and policy documents. |
-| `executor.py` | Runs a case through the real `HRAssistantGraph`. |
+| `executor.py` | Runs a case through the real `SupervisorAgent`. |
 | `scorers/` | Five independent, reusable scorers. |
 | `answer_evaluator.py` / `evaluation_service.py` | Scorer orchestration and threshold application. |
 | `regression_runner.py` | CLI, filters, non-zero exit on mandatory failure. |
@@ -432,7 +431,7 @@ To add a case: append a JSON object with a unique `HR-NNN` id, use identifiers f
 
 Instrumentation is additive and outside scoring logic:
 
-- `HRAssistantGraph._observe_node` emits one timed `node` event for `context`, `supervisor`, collectors, and `compose`. The supervisor also emits a `route` event with the selected steps.
+- `SupervisorAgent._observe_node` emits one timed `node` event for `context`, `supervisor`, collectors, and `compose`. The supervisor also emits a `route` event with the selected steps.
 - `StructuredQueryAgent.execute` emits a `tool` event with the operation and sanitized arguments.
 - `PolicyAgent.retrieve` emits a `policy_search` event with the question, `top_k`, duration, and retrieved policy titles.
 - `agents/telemetry.py::sanitize_arguments` redacts credentials and emails; synthetic employee numbers/names used by the fixture are retained for evaluation. A thread id is generated per case.
@@ -474,7 +473,7 @@ Configuration is via Pydantic Settings: `HR_AGENT_TRACING_ENABLED`, `HR_AGENT_EV
 
 ### 11.6 Extending observability
 
-`ExecutionObserver.record(ExecutionEvent)` is the adapter boundary. A future `MLflowObserver`, `OpenTelemetryObserver`, or `LangSmithObserver` can be registered with `CompositeObserver` and passed to `HRAssistantGraph`, `StructuredQueryAgent`, and `PolicyAgent`. Evaluation never imports those platforms, and no telemetry database is required.
+`ExecutionObserver.record(ExecutionEvent)` is the adapter boundary. A future `MLflowObserver`, `OpenTelemetryObserver`, or `LangSmithObserver` can be registered with `CompositeObserver` and passed to `SupervisorAgent`, `StructuredQueryAgent`, and `PolicyAgent`. Evaluation never imports those platforms, and no telemetry database is required.
 
 ## 12. Known limitations and extension points
 

@@ -1,25 +1,25 @@
-from agents.composer import (
+from agents.answer_composer_agent import (
     NO_DIRECT_ANSWER,
     NO_MATCHING_DATA,
     NO_POLICY_ANSWER,
-    AnswerComposer,
+    AnswerComposerAgent,
     deterministic_answer,
 )
 from agents.llm.base import LLMProvider, LLMResponse
 from agents.models import QueryPlan
-from agents.policy import PolicyAgent
-from agents.router import QuestionRouter
+from agents.policy_agent import PolicyAgent
+from agents.question_router_agent import QuestionRouterAgent
+from agents.services.employee_analytics_service import EmployeeAnalyticsService
+from agents.services.policy_service import PolicyService
 from agents.state import AgentState
-from agents.structured import OperationName, StructuredQueryAgent, _normalize_plan
-from agents.tools.analytics import EmployeeAnalyticsService
-from agents.tools.policy import PolicyService
+from agents.structured_query_agent import OperationName, StructuredQueryAgent, _normalize_plan
 from rel_database.repositories.employee import EmployeeRepository
 from rel_database.repositories.policy import PolicyRepository
 from vector_database.base import ScoredDocument, relevant_policy_documents
 
 
 async def test_router_rules() -> None:
-    router = QuestionRouter(LLMProvider())
+    router = QuestionRouterAgent(LLMProvider())
     assert await router.route("What is the annual leave policy?") == "policy"
     assert await router.route("How much annual leave do employees get?") == "policy"
     assert await router.route("How many employees are in each department?") == "structured"
@@ -30,16 +30,26 @@ async def test_router_rules() -> None:
 
 
 async def test_supervisor_plans_multiple_collectors() -> None:
-    router = QuestionRouter(LLMProvider())
+    router = QuestionRouterAgent(LLMProvider())
     plan = await router.plan(
         "How many certifications on average per person does each person have in each department?"
     )
     assert plan.route == "structured"
-    assert plan.steps == ["department_counts", "certification_counts"]
+    assert plan.steps == ["structured"]
+
+
+async def test_department_certification_question_uses_single_structured_operation() -> None:
+    analytics = EmployeeAnalyticsService(EmployeeRepository(object()))
+    agent = StructuredQueryAgent(analytics, LLMProvider())
+    plan = agent._rule_plan(
+        "How many certifications on average per person does each person have in each department?"
+    )
+    assert plan.operation is OperationName.CERTIFICATION_COUNTS_BY_DEPARTMENT
+    assert plan.arguments == {}
 
 
 async def test_router_routes_employee_lookup() -> None:
-    router = QuestionRouter(LLMProvider())
+    router = QuestionRouterAgent(LLMProvider())
     assert await router.route("Tell me about Alice Stone") == "structured"
     assert await router.route("Who is Alice Stone?") == "structured"
     assert await router.route("Details for alice@example.com") == "structured"
@@ -155,7 +165,7 @@ def test_deterministic_composer() -> None:
         plan={"operation": "headcount"},
         data={"total_employees": 1000},
     )
-    answer = AnswerComposer(LLMProvider())._llm.available
+    answer = AnswerComposerAgent(LLMProvider())._llm.available
 
     assert answer is False
     assert deterministic_answer(state) == "Total employees: 1000."
@@ -226,6 +236,6 @@ async def test_composer_does_not_let_llm_invent_missing_policy_answer() -> None:
             return LLMResponse(text="The policy grants 42 days.", model="fake")
 
     state = AgentState(question="What is the zorblatt policy?", route="policy", retrieved=[])
-    result = await AnswerComposer(FabricatingLLM()).compose(state)
+    result = await AnswerComposerAgent(FabricatingLLM()).compose(state)
     assert result.answer == NO_POLICY_ANSWER
     assert result.error is None

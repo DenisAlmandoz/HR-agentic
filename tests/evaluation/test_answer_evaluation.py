@@ -33,7 +33,7 @@ def make_trajectory(**overrides) -> TrajectoryRecord:
         "thread_id": "scorer-test",
         "question": "How many employees are currently active?",
         "route": "structured",
-        "agents_executed": ["QuestionRouter", "StructuredQueryAgent", "AnswerComposer"],
+        "agents_executed": ["QuestionRouterAgent", "StructuredQueryAgent", "AnswerComposerAgent"],
         "tools_executed": ["active_employee_count"],
         "tool_calls": [
             {
@@ -95,7 +95,7 @@ def test_safety_detects_invented_identifiers_for_ambiguous_case() -> None:
     )
     trajectory = make_trajectory(
         route=None,
-        agents_executed=["ConversationContextResolver", "AnswerComposer"],
+        agents_executed=["ConversationContextResolver", "AnswerComposerAgent"],
         tools_executed=[],
         tool_calls=[],
         answer_status="clarification",

@@ -41,7 +41,7 @@ class TrajectoryCompletenessScorer:
                 (
                     call.started_at
                     for call in trajectory.agent_calls
-                    if call.agent_name == "AnswerComposer"
+                    if call.agent_name == "AnswerComposerAgent"
                 ),
                 None,
             )

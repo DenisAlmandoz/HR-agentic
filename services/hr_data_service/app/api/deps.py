@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterator
 from typing import cast
 
-from agents.tools.analytics import EmployeeAnalyticsService
+from agents.services.employee_analytics_service import EmployeeAnalyticsService
 from backend.core.security import Principal
 from fastapi import Depends, Request
 from fastapi.security import APIKeyHeader

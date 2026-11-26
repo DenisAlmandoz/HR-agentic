@@ -3,9 +3,9 @@ from typing import cast
 
 from agents.factory import build_assistant_graph
 from agents.memory import ConversationContextResolver, ConversationSummarizer, EntityResolver
-from agents.tools.analytics import EmployeeAnalyticsService
-from agents.tools.policy import PolicyService
-from agents.tools.report import ReportService
+from agents.report_agent import ReportAgent
+from agents.services.employee_analytics_service import EmployeeAnalyticsService
+from agents.services.policy_service import PolicyService
 from fastapi import Depends, Request
 from fastapi.security import APIKeyHeader
 from rel_database.models import Employee
@@ -72,8 +72,8 @@ def get_report_service(
     analytics: EmployeeAnalyticsService = Depends(get_analytics),
     policies: PolicyService = Depends(get_policies),
     context: AppContext = Depends(get_context),
-) -> ReportService:
-    return ReportService(analytics, policies, context.exporter)
+) -> ReportAgent:
+    return ReportAgent(analytics, policies, context.exporter)
 
 
 def get_checkpoint_service(
@@ -123,7 +123,7 @@ def get_chat_service(
     context: AppContext = Depends(get_context),
     analytics: EmployeeAnalyticsService = Depends(get_analytics),
     policies: PolicyService = Depends(get_policies),
-    reports: ReportService = Depends(get_report_service),
+    reports: ReportAgent = Depends(get_report_service),
     sessions: ConversationSessionService = Depends(get_conversation_session_service),
     history: ConversationHistoryService = Depends(get_conversation_history_service),
     context_resolver: ConversationContextResolver = Depends(get_context_resolver),

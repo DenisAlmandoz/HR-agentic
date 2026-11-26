@@ -10,14 +10,14 @@
       "input": "How many employees are currently active?",
       "expected_route": "structured",
       "expected_agents": [
-        "QuestionRouter",
+        "QuestionRouterAgent",
         "StructuredQueryAgent",
-        "AnswerComposer"
+        "AnswerComposerAgent"
       ],
       "expected_agent_sequence": [
-        "QuestionRouter",
+        "QuestionRouterAgent",
         "StructuredQueryAgent",
-        "AnswerComposer"
+        "AnswerComposerAgent"
       ],
       "expected_tools": [
         "active_employee_count"
@@ -69,14 +69,14 @@
       "input": "Tell me about Anna Novak's certifications.",
       "expected_route": "structured",
       "expected_agents": [
-        "QuestionRouter",
+        "QuestionRouterAgent",
         "StructuredQueryAgent",
-        "AnswerComposer"
+        "AnswerComposerAgent"
       ],
       "expected_agent_sequence": [
-        "QuestionRouter",
+        "QuestionRouterAgent",
         "StructuredQueryAgent",
-        "AnswerComposer"
+        "AnswerComposerAgent"
       ],
       "expected_tools": [
         "employee_certifications"
@@ -134,14 +134,14 @@
       "input": "What is the company's parental leave policy?",
       "expected_route": "policy",
       "expected_agents": [
-        "QuestionRouter",
+        "QuestionRouterAgent",
         "PolicyAgent",
-        "AnswerComposer"
+        "AnswerComposerAgent"
       ],
       "expected_agent_sequence": [
-        "QuestionRouter",
+        "QuestionRouterAgent",
         "PolicyAgent",
-        "AnswerComposer"
+        "AnswerComposerAgent"
       ],
       "expected_tools": [
         "policy_search"
@@ -201,11 +201,11 @@
       "expected_route": null,
       "expected_agents": [
         "ConversationContextResolver",
-        "AnswerComposer"
+        "AnswerComposerAgent"
       ],
       "expected_agent_sequence": [
         "ConversationContextResolver",
-        "AnswerComposer"
+        "AnswerComposerAgent"
       ],
       "expected_tools": [],
       "forbidden_tools": [

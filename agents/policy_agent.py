@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from time import perf_counter
 
 from agents.models import PolicyCitation, ToolResult
+from agents.services.policy_service import PolicyProvider
 from agents.telemetry import (
     EventKind,
     EventStatus,
@@ -10,7 +11,6 @@ from agents.telemetry import (
     NullObserver,
     sanitize_arguments,
 )
-from agents.services.policy_service import PolicyProvider
 
 
 class PolicyAgent:

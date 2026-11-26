@@ -1,4 +1,4 @@
-from agents.tools.policy import PolicyService
+from agents.services.policy_service import PolicyService
 from fastapi import APIRouter, Depends, Query
 from vector_database.ingestion.pipeline import IngestionPipeline
 from vector_database.schemas.policy import (

@@ -10,12 +10,11 @@ from agents.telemetry import ExecutionEvent, ExecutionObserver
 
 NODE_AGENTS = {
     "context": "ConversationContextResolver",
-    "supervisor": "QuestionRouter",
+    "supervisor": "QuestionRouterAgent",
     "structured": "StructuredQueryAgent",
-    "certifications": "CertificationCountsAgent",
     "policy": "PolicyAgent",
-    "report": "ReportService",
-    "compose": "AnswerComposer",
+    "report": "ReportAgent",
+    "compose": "AnswerComposerAgent",
 }
 
 

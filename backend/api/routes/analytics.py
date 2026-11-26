@@ -1,6 +1,6 @@
 from datetime import date
 
-from agents.tools.analytics import EmployeeAnalyticsService
+from agents.services.employee_analytics_service import EmployeeAnalyticsService
 from fastapi import APIRouter, Depends, Query
 from rel_database.schemas.analytics import (
     ActiveLeaveSummary,
