@@ -301,19 +301,35 @@ def deterministic_answer(state: AgentState) -> str:
     if report_summary:
         sections.append(report_summary)
     else:
-        collected = state.get("collected") or {}
-        structured_data = data
-        if (structured_data is None or not operation) and isinstance(collected, dict):
-            for key in ("structured",):
-                if collected.get(key) is not None:
-                    structured_data = collected[key]
-                    break
-        if operation and structured_data is not None:
-            summary = _summarize_structured(operation, structured_data)
-            if summary:
-                sections.append(summary)
-        elif structured_data is not None:
-            sections.append(_fallback_data(structured_data))
+        observations = [item for item in (state.get("observations") or []) if isinstance(item, dict)]
+        observed_summaries: list[str] = []
+        for observation in observations:
+            if observation.get("agent") != "structured" or observation.get("data") is None:
+                continue
+            observed_operation = str(observation.get("operation") or operation)
+            summary = (
+                _summarize_structured(observed_operation, observation["data"])
+                if observed_operation
+                else _fallback_data(observation["data"])
+            )
+            if summary and summary not in observed_summaries:
+                observed_summaries.append(summary)
+        if observed_summaries:
+            sections.extend(observed_summaries)
+        else:
+            collected = state.get("collected") or {}
+            structured_data = data
+            if (structured_data is None or not operation) and isinstance(collected, dict):
+                for key in ("structured",):
+                    if collected.get(key) is not None:
+                        structured_data = collected[key]
+                        break
+            if operation and structured_data is not None:
+                summary = _summarize_structured(operation, structured_data)
+                if summary:
+                    sections.append(summary)
+            elif structured_data is not None:
+                sections.append(_fallback_data(structured_data))
 
     retrieved = state.get("retrieved") or []
     if retrieved:
@@ -348,11 +364,25 @@ class AnswerComposerAgent:
         if not self._llm.available or _is_no_answer(fallback.answer):
             return fallback
         try:
+            evidence = [
+                {
+                    "step": item.get("step"),
+                    "agent": item.get("agent"),
+                    "status": item.get("status"),
+                    "summary": item.get("summary"),
+                    "operation": item.get("operation"),
+                    "data": item.get("data"),
+                }
+                for item in (state.get("observations") or [])
+                if isinstance(item, dict)
+            ]
             context = json.dumps(
                 {
                     "question": state["question"],
                     "route": state.get("route"),
-                    "structured_data": state.get("data"),
+                    "steps": state.get("steps") or [],
+                    "replans": state.get("replan_count", 0),
+                    "evidence": evidence,
                     "collected_data": state.get("collected") or {},
                     "policy_excerpts": state.get("retrieved") or [],
                 },

@@ -210,6 +210,72 @@ def test_chat_policy_answer_uses_retrieved_text(
     assert "Employee Onboarding Policy" not in payload["answer"]
 
 
+def test_chat_hybrid_combines_structured_data_and_policy_evidence(
+    client: TestClient, viewer_headers, sample_data, context
+) -> None:
+    import asyncio
+
+    from vector_database.base import VectorDocument
+
+    document = VectorDocument(
+        id="policy-0",
+        text="Annual leave accrues at 2.08 days per month and requires 14 days notice.",
+        metadata={
+            "policy_id": str(sample_data["policy"]),
+            "title": "Annual Leave Policy",
+            "category": "leave",
+        },
+    )
+    asyncio.run(context.vector_store.upsert([document]))
+
+    response = client.post(
+        "/v1/chat",
+        json={"question": "How many active employees are there and what is the annual leave policy?"},
+        headers=viewer_headers,
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["route"] == "hybrid"
+    assert [step["agent"] for step in payload["steps"]] == ["structured", "policy"]
+    count = payload["data"]["employee_count"]
+    assert count >= 1
+    assert f"ACTIVE employees: {count}" in payload["answer"]
+    assert "2.08" in payload["answer"]
+    assert payload["citations"][0]["title"] == "Annual Leave Policy"
+    assert payload["degraded"] is False
+
+
+def test_chat_hybrid_joins_sql_rows_with_policy_evidence(
+    client: TestClient, viewer_headers, sample_data, context
+) -> None:
+    import asyncio
+
+    from vector_database.base import VectorDocument
+
+    document = VectorDocument(
+        id="policy-0",
+        text="Business travel must be approved in advance by the budget owner.",
+        metadata={
+            "policy_id": str(sample_data["policy"]),
+            "title": "Expense and Travel Policy",
+            "category": "finance",
+        },
+    )
+    asyncio.run(context.vector_store.upsert([document]))
+
+    response = client.post(
+        "/v1/chat",
+        json={"question": "How many employees are in each location and what is the travel policy?"},
+        headers=viewer_headers,
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert [step["operation"] for step in payload["steps"]] == ["sql_query", "policy"]
+    assert "London HQ" in payload["answer"]
+    assert "Expense and Travel Policy" in payload["answer"]
+    assert payload["citations"][0]["title"] == "Expense and Travel Policy"
+
+
 def test_role_enforcement(client: TestClient, viewer_headers, admin_headers) -> None:
     assert client.get("/v1/me", headers={"X-API-Key": "bad"}).status_code == 403
     assert client.post("/v1/reports?topic=headcount", headers=viewer_headers).status_code == 403

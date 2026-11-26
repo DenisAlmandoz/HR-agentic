@@ -55,9 +55,12 @@ The optional `context` node resolves follow-up questions before routing. A plan 
 | `structured` | Runs one `StructuredQueryAgent` operation. |
 | `policy` | Runs `PolicyAgent.retrieve`. |
 | `report` | Runs `ReportAgent.build`. |
+| `observe` | Converts the last collector result into an `AgentObservation` (ok/empty/error). |
 | `compose` | Runs `AnswerComposerAgent.compose`. |
 
-`_collect` stores `collected[step]`, appends an `AgentTrace`, and updates `data`, `retrieved`, `citations`, and `plan`. The trace operation is `result.plan.operation.value` for structured steps and the agent name otherwise.
+`_collect` stores `collected[step]`, appends an `AgentTrace`, keeps the latest non-null `data`, and stores `retrieved`, `citations`, `plan`, and `last_result`. The trace operation is `result.plan.operation.value` for structured steps and the agent name otherwise.
+
+The loop is `context -> supervisor -> collector -> observe -> supervisor -> ... -> compose`. The first supervisor pass plans; later passes either advance the step index or, when the plan is exhausted, deterministically add follow-up steps from the observations. A failed or empty structured collector can add `policy`; an empty policy collector can add `structured` when the question has structured hints; a hybrid plan missing either side adds it. Replanning is capped by `MAX_REPLANS=2` and `MAX_STEPS=6`, and never calls an LLM. Collector exceptions become error observations instead of aborting the request.
 
 ## 5. Router
 
@@ -112,7 +115,7 @@ Validation requires `SELECT` or `WITH`, forbids semicolons/comments/write keywor
 
 ## 8. Answer composition
 
-`AnswerComposerAgent` first builds a deterministic answer, then optionally asks the LLM to rewrite it using only supplied data. `certification_counts_by_department` is summarized by `_summarize_structured` like every other operation; there is no cross-collector averaging branch.
+`AnswerComposerAgent` first builds a deterministic answer from all collector observations, then optionally asks the LLM to rewrite it using only the supplied observations, collected data, and policy excerpts. `certification_counts_by_department` is summarized by `_summarize_structured` like every other operation; there is no cross-collector averaging branch.
 
 If the LLM rewrite fails, the deterministic answer is preserved and `error="llm_composition_unavailable"` is returned, surfacing as `degraded=true` in `ChatResponse`.
 
@@ -132,6 +135,19 @@ If the LLM rewrite fails, the deterministic answer is preserved and `error="llm_
 3. `SqlQueryTool` uses a deterministic template, validates SQL, and executes it with a row limit.
 4. The composer summarizes the first rows.
 
+**Hybrid with SQL and policies**
+
+1. Router returns `hybrid`; plan is `structured + policy`.
+2. `StructuredQueryAgent` uses a deterministic SQL template for the structured part.
+3. `PolicyAgent` retrieves vector excerpts from Chroma.
+4. The composer combines both observation summaries and returns rows plus citations in one response.
+
+**Empty structured result**
+
+1. Structured collector observes `empty` or `error`.
+2. Supervisor appends `policy` without an LLM call.
+3. The composer answers from the policy evidence; if both sources are empty it returns a grounded no-answer message.
+
 ## 10. Testing
 
 Run:
@@ -142,7 +158,7 @@ PYTHONPATH=. .venv/bin/python -m pytest
 .venv/bin/mypy
 ```
 
-Relevant suites: `tests/test_agents.py`, `tests/test_repositories.py`, `tests/test_api.py`, and `tests/evaluation/`.
+Relevant suites: `tests/test_agents.py`, `tests/test_supervisor_loop.py`, `tests/test_repositories.py`, `tests/test_api.py`, and `tests/evaluation/`.
 
 ## 11. Observability and evaluation
 
@@ -161,3 +177,22 @@ Run regression evaluation with `PYTHONPATH=. uv run python -m agents.evaluation.
 7. Add tests in `tests/test_agents.py`, `tests/test_repositories.py`, and `tests/test_api.py`.
 
 Do not add a second agent or tool for a capability that fits an existing operation.
+
+## 13. Documentation and skills
+
+Start with the repository skill and the simple deployment guide:
+
+- `SKILL.MD`: repo-wide quick start, ownership rules, commands, and links.
+- `DEPLOYMENT.md`: simple copy/paste local and Azure deployment steps.
+- `docs/RUN_LOCAL.md` and `docs/RUN_AZURE.md`: detailed runbooks.
+
+Service-specific skills live next to the code:
+
+- `services/conversation_service/SKILL.MD`
+- `services/hr_data_service/SKILL.MD`
+- `services/knowledge_service/SKILL.MD`
+- `services/document_worker/SKILL.MD`
+- `services/common/SKILL.MD`
+- `frontend/SKILL.MD`
+
+When changing a service, read its skill first. When changing deployment, update `DEPLOYMENT.md` and the detailed runbook together.

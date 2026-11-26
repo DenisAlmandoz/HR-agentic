@@ -144,12 +144,13 @@ sequenceDiagram
     Chat->>Graph: ask(question)
     Graph->>Router: plan(question)
     Router-->>Graph: SupervisorPlan(route, steps <= 4)
-    loop each step
+    loop plan -> act -> observe
         Graph->>Tools: run collector
         Tools->>Data: query structured or vector data
         Data-->>Tools: rows / policy hits
         Tools-->>Graph: ToolResult(data, retrieved, citations)
-        Graph->>Graph: append AgentTrace and collected[step]
+        Graph->>Graph: append AgentTrace, collected[step], AgentObservation
+        Graph->>Graph: if insufficient, append follow-up step (no LLM)
     end
     Graph->>Composer: compose(state)
     Composer-->>Graph: answer + optional data/error
@@ -431,7 +432,7 @@ To add a case: append a JSON object with a unique `HR-NNN` id, use identifiers f
 
 Instrumentation is additive and outside scoring logic:
 
-- `SupervisorAgent._observe_node` emits one timed `node` event for `context`, `supervisor`, collectors, and `compose`. The supervisor also emits a `route` event with the selected steps.
+- `SupervisorAgent._observe_node` emits one timed `node` event for `context`, `supervisor`, collectors, `observe`, and `compose`. The supervisor emits a `route` event with the selected steps and any deterministic follow-up steps.
 - `StructuredQueryAgent.execute` emits a `tool` event with the operation and sanitized arguments.
 - `PolicyAgent.retrieve` emits a `policy_search` event with the question, `top_k`, duration, and retrieved policy titles.
 - `agents/telemetry.py::sanitize_arguments` redacts credentials and emails; synthetic employee numbers/names used by the fixture are retained for evaluation. A thread id is generated per case.

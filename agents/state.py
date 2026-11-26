@@ -11,6 +11,17 @@ class AgentTrace(BaseModel):
     operation: str
 
 
+class AgentObservation(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    step: str
+    agent: str
+    operation: str = ""
+    status: Literal["ok", "empty", "error"]
+    summary: str
+    data: dict | list | None = None
+
+
 class StateModel(BaseModel):
     def get(self, key: str, default: Any = None) -> Any:
         return getattr(self, key, default)
@@ -39,5 +50,8 @@ class AgentState(StateModel):
     trace: list[dict] = Field(default_factory=list)
     retrieved: list[dict] = Field(default_factory=list)
     citations: list[dict] = Field(default_factory=list)
+    observations: list[dict] = Field(default_factory=list)
+    last_result: dict | None = None
+    replan_count: int = 0
     answer: str = ""
     error: str | None = None

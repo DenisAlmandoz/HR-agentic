@@ -1,5 +1,5 @@
-from collections.abc import Callable
-from typing import Any, cast
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
@@ -14,17 +14,21 @@ from agents.memory import (
 from agents.models import HRReport, ToolResult
 from agents.observability import wrap_langgraph
 from agents.policy_agent import PolicyAgent
-from agents.question_router_agent import QuestionRouterAgent
+from agents.question_router_agent import QuestionRouterAgent, has_structured_hints
 from agents.report_agent import ReportAgent
-from agents.state import AgentState, AgentTrace
+from agents.state import AgentObservation, AgentState, AgentTrace
 from agents.structured_query_agent import StructuredQueryAgent
 from agents.telemetry import (
     EventKind,
+    EventStatus,
     EventTimer,
     ExecutionEvent,
     ExecutionObserver,
     NullObserver,
 )
+
+MAX_STEPS = 6
+MAX_REPLANS = 2
 
 
 class SupervisorAgent:
@@ -75,6 +79,9 @@ class SupervisorAgent:
             return f"route={result.get('route')}; steps={result.get('steps')}"
         if name == "context":
             return f"clarification={bool(result.get('needs_clarification'))}"
+        if name == "observe":
+            observation = result.get("observations") or []
+            return str(observation[-1].get("summary", "observed")) if observation else "observed"
         if name == "compose":
             return "answer generated"
         return "collector data returned"
@@ -86,6 +93,7 @@ class SupervisorAgent:
         graph.add_node("structured", self._observe_node("structured", self._structured_node))
         graph.add_node("policy", self._observe_node("policy", self._policy_node))
         graph.add_node("report", self._observe_node("report", self._report_node))
+        graph.add_node("observe", self._observe_node("observe", self._observation_node))
         graph.add_node("compose", self._observe_node("compose", self._compose_node))
 
         graph.add_edge(START, "context")
@@ -105,7 +113,8 @@ class SupervisorAgent:
             },
         )
         for node in ("structured", "policy", "report"):
-            graph.add_edge(node, "supervisor")
+            graph.add_edge(node, "observe")
+        graph.add_edge("observe", "supervisor")
         graph.add_edge("compose", END)
         return wrap_langgraph(graph.compile(checkpointer=self._checkpointer))
 
@@ -152,11 +161,61 @@ class SupervisorAgent:
                 "step_index": 0,
                 "next_step": steps[0],
                 "trace": [],
+                "observations": [],
+                "last_result": None,
+                "replan_count": 0,
             }
         index = state.step_index + 1
-        if index >= len(state.steps):
-            return {"step_index": index, "next_step": "done"}
-        return {"step_index": index, "next_step": state.steps[index]}
+        if index < len(state.steps):
+            return {"step_index": index, "next_step": state.steps[index]}
+        follow_up = self._replan_steps(state)
+        if (
+            follow_up
+            and state.replan_count < MAX_REPLANS
+            and len(state.steps) + len(follow_up) <= MAX_STEPS
+        ):
+            steps = [*state.steps, *follow_up]
+            self._observer.record(
+                ExecutionEvent(
+                    name="QuestionRouterAgent.replan",
+                    kind=EventKind.ROUTE,
+                    arguments={"question": state["question"]},
+                    metadata={
+                        "added_steps": follow_up,
+                        "reason": [
+                            f"{item['step']}:{item['status']}" for item in state.observations
+                        ],
+                    },
+                )
+            )
+            return {
+                "steps": steps,
+                "step_index": index,
+                "next_step": follow_up[0],
+                "replan_count": state.replan_count + 1,
+            }
+        return {"step_index": index, "next_step": "done"}
+
+    def _replan_steps(self, state: AgentState) -> list[str]:
+        observations = state.observations or []
+        executed = {str(item.get("step")) for item in observations}
+        candidates: list[str] = []
+        if state.route == "hybrid":
+            candidates.extend(step for step in ("structured", "policy") if step not in executed)
+        for observation in observations:
+            if observation.get("status") not in {"empty", "error"}:
+                continue
+            step = str(observation.get("step"))
+            if step == "structured" and "policy" not in executed:
+                candidates.append("policy")
+            elif (
+                step == "policy"
+                and "structured" not in executed
+                and has_structured_hints(state["question"])
+            ):
+                candidates.append("structured")
+        unique = list(dict.fromkeys(candidates))
+        return [step for step in unique if step in {"structured", "policy"}][:2]
 
     @staticmethod
     def _collect(state: AgentState, agent: str, result: ToolResult) -> dict:
@@ -170,8 +229,10 @@ class SupervisorAgent:
         update: dict[str, Any] = {
             "collected": collected,
             "trace": trace,
-            "data": result.data,
+            "last_result": result.model_dump(mode="json"),
         }
+        if result.data is not None:
+            update["data"] = result.data
         if result.retrieved:
             update["retrieved"] = result.retrieved
         if result.citations:
@@ -182,18 +243,126 @@ class SupervisorAgent:
             update["plan"] = result.plan.model_dump(mode="json")
         return update
 
+    def _record_error(self, agent: str, question: str, error: Exception) -> None:
+        self._observer.record(
+            ExecutionEvent(
+                name=agent,
+                kind=EventKind.ERROR,
+                status=EventStatus.ERROR,
+                arguments={"question": question},
+                error=str(error)[:240],
+            )
+        )
+
+    async def _run_collector(
+        self,
+        state: AgentState,
+        agent: str,
+        call: Callable[[], Awaitable[ToolResult]],
+    ) -> dict:
+        try:
+            result = await call()
+        except Exception as exc:
+            self._record_error(agent, state["question"], exc)
+            result = ToolResult(data={"error": str(exc)[:240]})
+        return self._collect(state, agent, result)
+
     async def _structured_node(self, state: AgentState) -> dict:
-        result = await self._structured.execute(state["question"])
-        return self._collect(state, "structured", result)
+        return await self._run_collector(
+            state, "structured", lambda: self._structured.execute(state["question"])
+        )
 
     async def _policy_node(self, state: AgentState) -> dict:
-        result = await self._policy.retrieve(state["question"])
-        return self._collect(state, "policy", result)
+        return await self._run_collector(
+            state, "policy", lambda: self._policy.retrieve(state["question"])
+        )
 
     async def _report_node(self, state: AgentState) -> dict:
-        report: HRReport = await self._report.build(state["question"])
-        result = ToolResult(data=report.model_dump(mode="json"))
-        return self._collect(state, "report", result)
+        async def build() -> ToolResult:
+            report: HRReport = await self._report.build(state["question"])
+            return ToolResult(data=report.model_dump(mode="json"))
+
+        return await self._run_collector(state, "report", build)
+
+    @staticmethod
+    def _observation(state: AgentState) -> AgentObservation:
+        step = state.next_step or "collector"
+        agent = step if step in {"structured", "policy", "report"} else "collector"
+        result = state.last_result or {}
+        data = result.get("data")
+        plan = result.get("plan") or {}
+        operation = str(plan.get("operation", "")) if isinstance(plan, dict) else ""
+
+        if isinstance(data, dict) and data.get("error"):
+            return AgentObservation(
+                step=step,
+                agent=agent,
+                operation=operation,
+                status="error",
+                summary=str(data["error"])[:160],
+            )
+        if step == "policy":
+            count = len(result.get("retrieved") or [])
+            return AgentObservation(
+                step=step,
+                agent=agent,
+                operation=operation,
+                status="ok" if count else "empty",
+                summary=f"{count} policy excerpt(s) retrieved",
+            )
+        if data is None or data == [] or data == {}:
+            return AgentObservation(
+                step=step, agent=agent, operation=operation, status="empty", summary="no data"
+            )
+        if isinstance(data, dict):
+            if "employee" in data and not data.get("employee") and not data.get("matches"):
+                return AgentObservation(
+                    step=step,
+                    agent=agent,
+                    operation=operation,
+                    status="empty",
+                    summary="no matching employee",
+                )
+            if "employees" in data and not data.get("employees"):
+                return AgentObservation(
+                    step=step,
+                    agent=agent,
+                    operation=operation,
+                    status="empty",
+                    summary="no matching employee",
+                )
+            if "rows" in data and not data.get("rows"):
+                return AgentObservation(
+                    step=step,
+                    agent=agent,
+                    operation=operation,
+                    status="empty",
+                    summary="no rows returned",
+                )
+            for name in ("row_count", "employee_count", "total_employees"):
+                if name in data:
+                    return AgentObservation(
+                        step=step,
+                        agent=agent,
+                        operation=operation,
+                        status="ok",
+                        summary=f"{name}={data[name]}",
+                    )
+        count = len(data) if isinstance(data, list) else 1
+        return AgentObservation(
+            step=step,
+            agent=agent,
+            operation=operation,
+            status="ok",
+            summary=f"{count} record(s) returned",
+        )
+
+    async def _observation_node(self, state: AgentState) -> dict:
+        observation = self._observation(state)
+        return {
+            "observations": [*state.observations, observation.model_dump(mode="json")],
+            "last_result": None,
+        }
 
     async def _compose_node(self, state: AgentState) -> dict:
         if state.clarification:
@@ -225,10 +394,14 @@ class SupervisorAgent:
             "trace": [],
             "retrieved": [],
             "citations": [],
+            "observations": [],
+            "last_result": None,
+            "replan_count": 0,
             "answer": "",
             "error": None,
             "needs_clarification": False,
             "clarification": None,
         }
         config = {"configurable": {"thread_id": session_id}} if session_id else None
-        return cast(AgentState, await self._graph.ainvoke(payload, config=config))
+        result = await self._graph.ainvoke(payload, config=config)
+        return AgentState.model_validate(result)

@@ -66,6 +66,18 @@ REPORT_HINTS = ("hr report", "generate a report", "full report")
 EMPLOYEE_NUMBER_HINT = re.compile(r"\bEMP\d{4,8}\b", re.IGNORECASE)
 
 
+def has_structured_hints(question: str) -> bool:
+    lowered = question.lower()
+    return any(hint in lowered for hint in STRUCTURED_HINTS) or bool(
+        EMPLOYEE_NUMBER_HINT.search(question)
+    )
+
+
+def has_policy_hints(question: str) -> bool:
+    lowered = question.lower()
+    return any(hint in lowered for hint in POLICY_HINTS)
+
+
 def extract_json(text: str) -> dict:
     start = text.find("{")
     end = text.rfind("}")
@@ -143,6 +155,14 @@ class QuestionRouterAgent:
         return SupervisorPlan(route=route, steps=fallback)
 
     @staticmethod
+    def has_structured_hints(question: str) -> bool:
+        return has_structured_hints(question)
+
+    @staticmethod
+    def has_policy_hints(question: str) -> bool:
+        return has_policy_hints(question)
+
+    @staticmethod
     def _rule_steps(question: str, route: str) -> list[str]:
         lowered = question.lower()
         certification_requested = "certification" in lowered or "certifications" in lowered
@@ -159,10 +179,8 @@ class QuestionRouterAgent:
 
     def _rule_route(self, question: str) -> str:
         lowered = question.lower()
-        structured = any(hint in lowered for hint in STRUCTURED_HINTS) or bool(
-            EMPLOYEE_NUMBER_HINT.search(question)
-        )
-        policy = any(hint in lowered for hint in POLICY_HINTS)
+        structured = self.has_structured_hints(question)
+        policy = self.has_policy_hints(question)
         if any(hint in lowered for hint in REPORT_HINTS):
             return "report"
         if any(hint in lowered for hint in DRAFT_HINTS):
