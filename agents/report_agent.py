@@ -2,11 +2,11 @@ from backend.integrations.base import AnalyticsExporter
 
 from agents.models import HRReport
 from agents.observability import track
-from agents.tools.analytics import AnalyticsProvider
-from agents.tools.policy import PolicyProvider
+from agents.services.employee_analytics_service import AnalyticsProvider
+from agents.services.policy_service import PolicyProvider
 
 
-class ReportService:
+class ReportAgent:
     def __init__(
         self,
         analytics: AnalyticsProvider,

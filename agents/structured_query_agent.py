@@ -9,8 +9,8 @@ from agents.llm.base import LLMProvider
 from agents.models import OperationName, QueryPlan, SqlResult, ToolResult
 from agents.observability import track
 from agents.telemetry import EventKind, EventTimer, ExecutionObserver, NullObserver
-from agents.tools.analytics import AnalyticsProvider
-from agents.tools.sql import SqlQueryTool
+from agents.services.employee_analytics_service import AnalyticsProvider
+from agents.tools.sql_query_tool import SqlQueryTool
 
 KNOWN_SKILLS = (
     "python",
@@ -70,6 +70,7 @@ ALLOWED_ARGUMENTS: dict[OperationName, set[str]] = {
     OperationName.EMPLOYEE_LOOKUP: {"employee_id", "employee_number", "email", "name"},
     OperationName.EMPLOYEE_CERTIFICATIONS: {"employee_id", "employee_number", "email", "name"},
     OperationName.SQL_QUERY: {"question"},
+    OperationName.CERTIFICATION_COUNTS_BY_DEPARTMENT: set(),
     OperationName.DEPARTMENT_COUNTS: set(),
     OperationName.STATUS_COUNTS: set(),
     OperationName.ACTIVE_EMPLOYEE_COUNT: {"status"},
@@ -230,6 +231,7 @@ class StructuredQueryAgent:
             OperationName.EMPLOYEE_LOOKUP: self._employee_lookup,
             OperationName.EMPLOYEE_CERTIFICATIONS: self._employee_certifications,
             OperationName.SQL_QUERY: self._sql_query,
+            OperationName.CERTIFICATION_COUNTS_BY_DEPARTMENT: self._certification_counts_by_department,
             OperationName.DEPARTMENT_COUNTS: self._department_counts,
             OperationName.STATUS_COUNTS: self._status_counts,
             OperationName.ACTIVE_EMPLOYEE_COUNT: self._active_employee_count,
@@ -279,8 +281,8 @@ class StructuredQueryAgent:
                                 "employee_lookup/employee_certifications: employee_number, email, "
                                 "employee_id, or name; "
                                 "sql_query: question (always the exact user question); "
-                                "department_counts/status_counts/headcount/active_leave/turnover: "
-                                "no arguments; "
+                                "department_counts/status_counts/headcount/active_leave/turnover/"
+                                "certification_counts_by_department: no arguments; "
                                 "active_employee_count: status; "
                                 "expiring_certifications: within_days; "
                                 "skill_match: skills; "
@@ -307,6 +309,12 @@ class StructuredQueryAgent:
 
     def _rule_plan(self, question: str) -> QueryPlan:
         lowered = question.lower()
+        if (
+            ("certification" in lowered or "certifications" in lowered)
+            and ("department" in lowered or "departments" in lowered)
+            and _employee_lookup_arguments(question) is None
+        ):
+            return QueryPlan(operation=OperationName.CERTIFICATION_COUNTS_BY_DEPARTMENT)
         if _needs_sql_query(question, OperationName.EMPLOYEE_LOOKUP):
             return QueryPlan(operation=OperationName.SQL_QUERY, arguments={"question": question})
         lookup_arguments = _employee_lookup_arguments(question)
@@ -393,6 +401,26 @@ class StructuredQueryAgent:
             )
         result = await self._sql_tool.execute(question)
         return result.model_dump(mode="json")
+
+    async def _certification_counts_by_department(self, arguments: dict[str, Any]) -> list:
+        headcounts = await self._analytics.department_counts()
+        counts = await self._analytics.certification_counts_by_department()
+        by_department = {row.department: row.certification_count for row in counts}
+        rows: list[dict[str, int | float | str]] = []
+        for headcount in headcounts:
+            employees = headcount.employee_count
+            certifications = by_department.get(headcount.department, 0)
+            rows.append(
+                {
+                    "department": headcount.department,
+                    "employees": employees,
+                    "certifications": certifications,
+                    "avg_certifications_per_employee": (
+                        round(certifications / employees, 2) if employees else 0.0
+                    ),
+                }
+            )
+        return rows
 
     async def _department_counts(self, arguments: dict[str, Any]) -> list:
         return [item.model_dump() for item in await self._analytics.department_counts()]

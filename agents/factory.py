@@ -2,19 +2,18 @@ from backend.integrations.base import AnalyticsExporter
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agents.certifications import CertificationCountsAgent
-from agents.composer import AnswerComposer
-from agents.graph import HRAssistantGraph
+from agents.answer_composer_agent import AnswerComposerAgent
 from agents.llm.base import LLMProvider
 from agents.memory import ConversationContextResolver
-from agents.policy import PolicyAgent
-from agents.router import QuestionRouter
-from agents.structured import StructuredQueryAgent
+from agents.policy_agent import PolicyAgent
+from agents.question_router_agent import QuestionRouterAgent
+from agents.report_agent import ReportAgent
+from agents.services.employee_analytics_service import AnalyticsProvider
+from agents.services.policy_service import PolicyProvider
+from agents.structured_query_agent import StructuredQueryAgent
+from agents.supervisor_agent import SupervisorAgent
 from agents.telemetry import ExecutionObserver
-from agents.tools.analytics import AnalyticsProvider
-from agents.tools.policy import PolicyProvider
-from agents.tools.report import ReportService
-from agents.tools.sql import SqlExecutor, SqlQueryTool
+from agents.tools.sql_query_tool import SqlExecutor, SqlQueryTool
 
 
 def build_assistant_graph(
@@ -27,7 +26,7 @@ def build_assistant_graph(
     context_resolver: ConversationContextResolver | None = None,
     checkpointer: BaseCheckpointSaver | None = None,
     observer: ExecutionObserver | None = None,
-) -> HRAssistantGraph:
+) -> SupervisorAgent:
     """Wire the supervisor and specialist agents for either deployment mode.
 
     The same graph is used by the legacy in-process application and by the
@@ -35,15 +34,14 @@ def build_assistant_graph(
     SQL is executed inside the HR data service.
     """
 
-    return HRAssistantGraph(
-        router=QuestionRouter(llm),
+    return SupervisorAgent(
+        router=QuestionRouterAgent(llm),
         structured=StructuredQueryAgent(
             analytics, llm, SqlQueryTool(sql_executor, llm) if sql_executor else None, observer
         ),
-        certifications=CertificationCountsAgent(analytics),
         policy=PolicyAgent(policies, observer),
-        composer=AnswerComposer(llm),
-        report=ReportService(analytics, policies, exporter),
+        composer=AnswerComposerAgent(llm),
+        report=ReportAgent(analytics, policies, exporter),
         context_resolver=context_resolver,
         checkpointer=checkpointer,
         observer=observer,

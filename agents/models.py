@@ -15,6 +15,7 @@ class OperationName(StrEnum):
     EMPLOYEE_LOOKUP = "employee_lookup"
     EMPLOYEE_CERTIFICATIONS = "employee_certifications"
     SQL_QUERY = "sql_query"
+    CERTIFICATION_COUNTS_BY_DEPARTMENT = "certification_counts_by_department"
     DEPARTMENT_COUNTS = "department_counts"
     STATUS_COUNTS = "status_counts"
     ACTIVE_EMPLOYEE_COUNT = "active_employee_count"

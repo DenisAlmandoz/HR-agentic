@@ -4,20 +4,20 @@ from typing import Any, cast
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 
-from agents.certifications import CertificationCountsAgent
-from agents.composer import AnswerComposer
+from agents.answer_composer_agent import AnswerComposerAgent
 from agents.memory import (
     ConversationContext,
     ConversationContextResolver,
     ConversationTurn,
     EntityReference,
 )
-from agents.models import HRReport, OperationName, ToolResult
+from agents.models import HRReport, ToolResult
 from agents.observability import wrap_langgraph
-from agents.policy import PolicyAgent
-from agents.router import QuestionRouter
+from agents.policy_agent import PolicyAgent
+from agents.question_router_agent import QuestionRouterAgent
+from agents.report_agent import ReportAgent
 from agents.state import AgentState, AgentTrace
-from agents.structured import StructuredQueryAgent
+from agents.structured_query_agent import StructuredQueryAgent
 from agents.telemetry import (
     EventKind,
     EventTimer,
@@ -25,25 +25,22 @@ from agents.telemetry import (
     ExecutionObserver,
     NullObserver,
 )
-from agents.tools.report import ReportService
 
 
-class HRAssistantGraph:
+class SupervisorAgent:
     def __init__(
         self,
-        router: QuestionRouter,
+        router: QuestionRouterAgent,
         structured: StructuredQueryAgent,
-        certifications: CertificationCountsAgent,
         policy: PolicyAgent,
-        composer: AnswerComposer,
-        report: ReportService,
+        composer: AnswerComposerAgent,
+        report: ReportAgent,
         context_resolver: ConversationContextResolver | None = None,
         checkpointer: BaseCheckpointSaver | None = None,
         observer: ExecutionObserver | None = None,
     ) -> None:
         self._router = router
         self._structured = structured
-        self._certifications = certifications
         self._policy = policy
         self._composer = composer
         self._report = report
@@ -87,9 +84,6 @@ class HRAssistantGraph:
         graph.add_node("context", self._observe_node("context", self._context_node))
         graph.add_node("supervisor", self._observe_node("supervisor", self._supervisor_node))
         graph.add_node("structured", self._observe_node("structured", self._structured_node))
-        graph.add_node(
-            "certifications", self._observe_node("certifications", self._certification_node)
-        )
         graph.add_node("policy", self._observe_node("policy", self._policy_node))
         graph.add_node("report", self._observe_node("report", self._report_node))
         graph.add_node("compose", self._observe_node("compose", self._compose_node))
@@ -105,14 +99,12 @@ class HRAssistantGraph:
             lambda state: state.get("next_step", "done"),
             {
                 "structured": "structured",
-                "department_counts": "structured",
-                "certification_counts": "certifications",
                 "policy": "policy",
                 "report": "report",
                 "done": "compose",
             },
         )
-        for node in ("structured", "certifications", "policy", "report"):
+        for node in ("structured", "policy", "report"):
             graph.add_edge(node, "supervisor")
         graph.add_edge("compose", END)
         return wrap_langgraph(graph.compile(checkpointer=self._checkpointer))
@@ -191,15 +183,8 @@ class HRAssistantGraph:
         return update
 
     async def _structured_node(self, state: AgentState) -> dict:
-        operation = (
-            OperationName.DEPARTMENT_COUNTS if state.next_step == "department_counts" else None
-        )
-        result = await self._structured.execute(state["question"], operation=operation)
+        result = await self._structured.execute(state["question"])
         return self._collect(state, "structured", result)
-
-    async def _certification_node(self, state: AgentState) -> dict:
-        result = await self._certifications.execute()
-        return self._collect(state, "certifications", result)
 
     async def _policy_node(self, state: AgentState) -> dict:
         result = await self._policy.retrieve(state["question"])

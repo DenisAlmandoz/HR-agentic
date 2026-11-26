@@ -165,6 +165,22 @@ def _summarize_structured(operation: str, data: object) -> str | None:
     if operation == "sql_query":
         return _summarize_sql(data)
 
+    if operation == "certification_counts_by_department" and rows:
+        total_employees = sum(_count(row, "employees") for row in rows)
+        total_certifications = sum(_count(row, "certifications") for row in rows)
+        overall = round(total_certifications / total_employees, 2) if total_employees else 0.0
+        details = "; ".join(
+            f"{_field(row, 'department', 'Unknown')}: "
+            f"{_count(row, 'certifications')} certification(s) / "
+            f"{_count(row, 'employees')} employee(s), "
+            f"avg {float(_field(row, 'avg_certifications_per_employee', '0')):.2f}"
+            for row in rows
+        )
+        return (
+            f"Average certifications per employee by department (overall {overall:.2f}): "
+            f"{details}."
+        )
+
     if operation == "headcount" and isinstance(data, dict):
         return f"Total employees: {_field(data, 'total_employees', 'unknown')}."
 
@@ -235,43 +251,6 @@ def _summarize_structured(operation: str, data: object) -> str | None:
     return None
 
 
-def _summarize_certification_averages(state: AgentState) -> tuple[str, list[dict]] | None:
-    collected = state.get("collected") or {}
-    headcounts = _rows(collected.get("department_counts"))
-    counts = _rows(collected.get("certification_counts"))
-    if not headcounts or not counts:
-        return None
-
-    by_department = {_field(row, "department"): row for row in counts}
-    rows: list[dict] = []
-    for headcount in headcounts:
-        department = _field(headcount, "department", "Unknown")
-        employees = _count(headcount)
-        certifications = _count(by_department.get(department, {}), "certification_count")
-        average = round(certifications / employees, 2) if employees else 0.0
-        rows.append(
-            {
-                "department": department,
-                "employees": employees,
-                "certifications": certifications,
-                "avg_certifications_per_employee": average,
-            }
-        )
-
-    total_employees = sum(row["employees"] for row in rows)
-    total_certifications = sum(row["certifications"] for row in rows)
-    overall = round(total_certifications / total_employees, 2) if total_employees else 0.0
-    details = "; ".join(
-        f"{row['department']}: {row['avg_certifications_per_employee']:.2f} "
-        f"({row['certifications']} certifications / {row['employees']} employees)"
-        for row in rows
-    )
-    answer = (
-        f"Average certifications per employee by department (overall {overall:.2f}): {details}."
-    )
-    return answer, rows
-
-
 def _summarize_report(data: object) -> str | None:
     if not isinstance(data, dict) or "topic" not in data:
         return None
@@ -325,7 +304,7 @@ def deterministic_answer(state: AgentState) -> str:
         collected = state.get("collected") or {}
         structured_data = data
         if (structured_data is None or not operation) and isinstance(collected, dict):
-            for key in ("structured", "department_counts", "certification_counts"):
+            for key in ("structured",):
                 if collected.get(key) is not None:
                     structured_data = collected[key]
                     break
@@ -356,14 +335,10 @@ def deterministic_answer(state: AgentState) -> str:
 
 
 def deterministic_compose(state: AgentState) -> ComposeResult:
-    averages = _summarize_certification_averages(state)
-    if averages:
-        answer, rows = averages
-        return ComposeResult(answer=answer, data=rows)
-    return ComposeResult(answer=deterministic_answer(state))
+    return ComposeResult(answer=deterministic_answer(state), data=state.get("data"))
 
 
-class AnswerComposer:
+class AnswerComposerAgent:
     def __init__(self, llm: LLMProvider) -> None:
         self._llm = llm
 

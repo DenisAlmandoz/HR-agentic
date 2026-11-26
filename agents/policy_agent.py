@@ -10,7 +10,7 @@ from agents.telemetry import (
     NullObserver,
     sanitize_arguments,
 )
-from agents.tools.policy import PolicyProvider
+from agents.services.policy_service import PolicyProvider
 
 
 class PolicyAgent:

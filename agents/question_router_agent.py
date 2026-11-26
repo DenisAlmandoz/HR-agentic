@@ -6,7 +6,7 @@ from agents.models import SupervisorPlan
 from agents.observability import track
 
 ROUTES = {"structured", "policy", "hybrid", "report"}
-STEPS = {"structured", "department_counts", "certification_counts", "policy", "report"}
+STEPS = {"structured", "policy", "report"}
 
 STRUCTURED_HINTS = (
     "tell me about",
@@ -79,7 +79,7 @@ def extract_json(text: str) -> dict:
     return payload
 
 
-class QuestionRouter:
+class QuestionRouterAgent:
     def __init__(self, llm: LLMProvider) -> None:
         self._llm = llm
 
@@ -126,8 +126,7 @@ class QuestionRouter:
                                 "You are a supervisor deciding which data collectors are needed. "
                                 "Reply with JSON only: "
                                 '{"steps": ["<name>", ...]}. '
-                                "Allowed names: structured, department_counts, "
-                                "certification_counts, policy, report. "
+                                "Allowed names: structured, policy, report. "
                                 "Use more than one step only when the question clearly needs "
                                 "several datasets that must be combined."
                             ),
@@ -146,16 +145,10 @@ class QuestionRouter:
     @staticmethod
     def _rule_steps(question: str, route: str) -> list[str]:
         lowered = question.lower()
-        average_requested = any(
-            term in lowered
-            for term in ("average", "avg", "per person", "per employee", "per head", "each person")
-        )
         certification_requested = "certification" in lowered or "certifications" in lowered
         department_requested = "department" in lowered or "departments" in lowered
         if certification_requested and department_requested:
-            if average_requested:
-                return ["department_counts", "certification_counts"]
-            return ["certification_counts"]
+            return ["structured"]
         if route == "hybrid":
             return ["structured", "policy"]
         if route == "report":
