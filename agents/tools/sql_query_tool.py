@@ -94,8 +94,14 @@ def _validate_sql(sql: str) -> str | None:
         re.search(rf"\b{keyword}\b", normalized, re.IGNORECASE) for keyword in FORBIDDEN_KEYWORDS
     ):
         return None
+    cte_names = {
+        name.lower()
+        for name in re.findall(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\s+as\s*\(", normalized, re.IGNORECASE)
+    }
     tables = re.findall(r"\b(?:from|join)\s+([a-zA-Z_][a-zA-Z0-9_]*)", normalized, re.IGNORECASE)
-    if not tables or any(table.lower() not in ALLOWED_TABLES for table in tables):
+    if not tables or any(
+        table.lower() not in ALLOWED_TABLES and table.lower() not in cte_names for table in tables
+    ):
         return None
     return normalized
 
@@ -126,6 +132,48 @@ def _template_sql(question: str) -> SqlQueryPlan | None:
                 "GROUP BY p.title, d.name ORDER BY employee_count DESC"
             ),
             explanation="Headcount grouped by position and department.",
+        )
+
+    if any(
+        term in lowered
+        for term in (
+            "bypass",
+            "exceed",
+            "over allocated",
+            "more than allocated",
+            "more than permitted",
+            "more than allowed",
+            "violat",
+            "compliance",
+            "compliant",
+            "permitted days",
+            "allowed days",
+        )
+    ) and any(term in lowered for term in ("leave", "vacation", "pto", "annual")):
+        conditions = [
+            "lb.year = (SELECT MAX(lb2.year) FROM leave_balances lb2 "
+            "WHERE lb2.employee_id = lb.employee_id AND lb2.leave_type_id = lb.leave_type_id)"
+        ]
+        number_match = re.search(r"\bEMP\d{5}\b", question, re.IGNORECASE)
+        if number_match:
+            conditions.append(f"e.employee_number = '{number_match.group(0).upper()}'")
+        if "annual" in lowered or "vacation" in lowered:
+            conditions.append("(LOWER(lt.name) LIKE '%annual%' OR LOWER(lt.code) LIKE '%annual%')")
+        return SqlQueryPlan(
+            sql=(
+                "SELECT e.employee_number, e.first_name || ' ' || e.last_name AS employee_name, "
+                "d.name AS department, lt.name AS leave_type, lb.year, lb.allocated_days, "
+                "lb.used_days, lb.allocated_days - lb.used_days AS remaining_days, "
+                "CASE WHEN lb.used_days > lb.allocated_days THEN 'exceeds_allocated' "
+                "ELSE 'within_allocated' END AS allocation_status "
+                "FROM leave_balances lb JOIN employees e ON lb.employee_id = e.id "
+                "JOIN leave_types lt ON lb.leave_type_id = lt.id "
+                "LEFT JOIN departments d ON e.department_id = d.id "
+                f"WHERE {' AND '.join(conditions)} "
+                "AND lb.used_days > lb.allocated_days "
+                "ORDER BY (lb.used_days - lb.allocated_days) DESC, employee_name"
+            ),
+            explanation="Employees whose used leave exceeds allocated leave for latest balance year.",
         )
 
     if any(
@@ -193,6 +241,68 @@ def _template_sql(question: str) -> SqlQueryPlan | None:
                 f"{where}ORDER BY employee_number"
             ),
             explanation="Employees matching the requested employment type.",
+        )
+
+    if any(term in lowered for term in ("training", "course", "program")) and any(
+        term in lowered
+        for term in (
+            "not completed",
+            "didn't complete",
+            "did not complete",
+            "without completion",
+            "completion rate",
+            "percent",
+            "percentage",
+            "gap",
+        )
+    ):
+        program_filter = ""
+        for name in ("Security Awareness", "GDPR Basics", "Leadership 101"):
+            if name.lower() in lowered:
+                safe = name.lower().replace("'", "''")
+                program_filter = f"AND LOWER(tp.title) LIKE '%{safe}%'"
+                break
+        by_department = "department" in lowered
+        if by_department:
+            return SqlQueryPlan(
+                sql=(
+                    "WITH dept_totals AS ("
+                    "SELECT d.id AS department_id, d.name AS department, tp.id AS program_id, tp.title AS program, "
+                    "COUNT(DISTINCT e.id) AS total_employees, "
+                    "COUNT(DISTINCT CASE WHEN te.status = 'COMPLETED' THEN te.employee_id END) AS completed_employees "
+                    "FROM departments d "
+                    "JOIN employees e ON e.department_id = d.id "
+                    "JOIN training_programs tp ON 1=1 "
+                    "LEFT JOIN training_enrollments te ON te.program_id = tp.id AND te.employee_id = e.id "
+                    f"WHERE 1=1 {program_filter} "
+                    "GROUP BY d.id, d.name, tp.id, tp.title"
+                    ") "
+                    "SELECT department, program, total_employees, completed_employees, "
+                    "(total_employees - completed_employees) AS not_completed_employees, "
+                    "CASE WHEN total_employees = 0 THEN 0 "
+                    "ELSE ROUND((CAST(completed_employees AS FLOAT) * 100.0) / total_employees, 2) END AS completion_percent "
+                    "FROM dept_totals ORDER BY not_completed_employees DESC, department, program"
+                ),
+                explanation="Training completion and gap counts by department and program.",
+            )
+        return SqlQueryPlan(
+            sql=(
+                "WITH program_totals AS ("
+                "SELECT tp.id, tp.title, COUNT(DISTINCT e.id) AS total_employees, "
+                "COUNT(DISTINCT CASE WHEN te.status = 'COMPLETED' THEN te.employee_id END) AS completed_employees "
+                "FROM training_programs tp "
+                "CROSS JOIN employees e "
+                "LEFT JOIN training_enrollments te ON te.program_id = tp.id AND te.employee_id = e.id "
+                f"WHERE 1=1 {program_filter} "
+                "GROUP BY tp.id, tp.title"
+                ") "
+                "SELECT title AS program, total_employees, completed_employees, "
+                "(total_employees - completed_employees) AS not_completed_employees, "
+                "CASE WHEN total_employees = 0 THEN 0 "
+                "ELSE ROUND((CAST(completed_employees AS FLOAT) * 100.0) / total_employees, 2) END AS completion_percent "
+                "FROM program_totals ORDER BY completion_percent ASC, program"
+            ),
+            explanation="Training completion and gap counts by program against all employees.",
         )
 
     if "enrollment" in lowered or "enrolled" in lowered or "in progress" in lowered:

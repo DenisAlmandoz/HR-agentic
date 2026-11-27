@@ -2,6 +2,7 @@ from typing import Protocol
 from uuid import UUID
 
 from rel_database.repositories.policy import PolicyRepository
+from rel_database.schemas.policy_rule import PolicyRuleRead, PolicyRuleResponse
 from vector_database.base import VectorStore, relevant_policy_documents
 from vector_database.schemas.policy import PolicyRead, PolicySearchHit, PolicySearchResponse
 
@@ -18,6 +19,8 @@ class PolicyProvider(Protocol):
     async def list_active(self) -> list[PolicyRead]: ...
 
     async def search(self, query: str, top_k: int = 5) -> PolicySearchResponse: ...
+
+    async def rules(self, *, rule_type: str | None = None, subject: str | None = None) -> PolicyRuleResponse: ...
 
 
 class PolicyService:
@@ -55,3 +58,29 @@ class PolicyService:
             for document in scored
         ]
         return PolicySearchResponse(hits=hits, query=query)
+
+    async def rules(self, *, rule_type: str | None = None, subject: str | None = None) -> PolicyRuleResponse:
+        rows = await self._repository.list_rules(rule_type=rule_type)
+        policies = {p.id: p for p in await self._repository.list_active()}
+        rules: list[PolicyRuleRead] = []
+        for row in rows:
+            if subject and row.subject != subject:
+                continue
+            policy = policies.get(row.policy_id)
+            if policy is None:
+                continue
+            rules.append(
+                PolicyRuleRead(
+                    policy_id=str(row.policy_id),
+                    policy_title=policy.title,
+                    rule_type=row.rule_type,
+                    subject=row.subject,
+                    value=row.value,
+                    unit=row.unit,
+                    comparison=row.comparison,
+                    period=row.period,
+                    confidence=row.confidence,
+                    source_excerpt=row.source_excerpt,
+                )
+            )
+        return PolicyRuleResponse(rules=rules)

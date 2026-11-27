@@ -37,7 +37,11 @@ def build_assistant_graph(
     return SupervisorAgent(
         router=QuestionRouterAgent(llm),
         structured=StructuredQueryAgent(
-            analytics, llm, SqlQueryTool(sql_executor, llm) if sql_executor else None, observer
+            analytics,
+            llm,
+            SqlQueryTool(sql_executor, llm) if sql_executor else None,
+            observer,
+            policies=policies,
         ),
         policy=PolicyAgent(policies, observer),
         composer=AnswerComposerAgent(llm),

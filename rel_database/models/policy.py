@@ -6,6 +6,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from rel_database.base import Base, TimestampMixin, UUIDPKMixin, sa_enum
 from rel_database.enums import IngestionStatus, PolicyStatus
+from rel_database.models.policy_rule import PolicyRule
 
 
 class HRPolicy(Base, UUIDPKMixin, TimestampMixin):
@@ -22,6 +23,9 @@ class HRPolicy(Base, UUIDPKMixin, TimestampMixin):
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
 
     chunks: Mapped[list["PolicyChunk"]] = relationship(
+        back_populates="policy", cascade="all, delete-orphan"
+    )
+    rules: Mapped[list["PolicyRule"]] = relationship(
         back_populates="policy", cascade="all, delete-orphan"
     )
 

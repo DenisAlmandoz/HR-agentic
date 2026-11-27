@@ -5,12 +5,13 @@ import uuid
 from backend.core.config import Settings
 from backend.core.errors import IngestionError
 from rel_database.enums import IngestionStatus, PolicyStatus
-from rel_database.models import HRPolicy, PolicyChunk
+from rel_database.models import HRPolicy, PolicyChunk, PolicyRule
 from rel_database.repositories.policy import PolicyRepository
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vector_database.base import VectorDocument, VectorStore
 from vector_database.ingestion.chunking import chunk_text
+from vector_database.ingestion.rule_extraction import extract_policy_rules
 from vector_database.schemas.policy import IngestRequest, IngestResponse
 
 
@@ -85,7 +86,21 @@ class IngestionPipeline:
                 )
                 for index, part in enumerate(parts)
             ]
-            policy = await self._repository.create_with_chunks(policy, chunks)
+            rules = [
+                PolicyRule(
+                    source_chunk_id=None,
+                    rule_type=rule.rule_type,
+                    subject=rule.subject,
+                    value=rule.value,
+                    unit=rule.unit,
+                    comparison=rule.comparison,
+                    period=rule.period,
+                    confidence=rule.confidence,
+                    source_excerpt=rule.source_excerpt,
+                )
+                for rule in extract_policy_rules(request.title, request.content)
+            ]
+            policy = await self._repository.create_with_chunks(policy, chunks, rules)
             await self._session.commit()
             indexed = await self._vector_store.upsert(self._documents(policy, chunks))
             await self._repository.finish_job(job, chunks=indexed)

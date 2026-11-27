@@ -5,11 +5,26 @@ from agents.models import ComposeResult
 from agents.observability import track
 from agents.state import AgentState
 
-NO_DIRECT_ANSWER = "I don't have enough information to answer that directly."
-NO_POLICY_ANSWER = "I don't have enough policy information to answer that directly."
-NO_MATCHING_DATA = "I couldn't find any matching records in the available data."
-NO_SAFE_QUERY = "I couldn't safely retrieve an answer for that question."
+NO_DIRECT_ANSWER = (
+    "I cannot answer this from the available HR database or policy sources. "
+    "The requested information was not found in the connected data sources."
+)
+NO_POLICY_ANSWER = (
+    "I cannot answer this from the available policy sources. "
+    "No relevant policy document was found in the knowledge base."
+)
+NO_MATCHING_DATA = (
+    "I couldn't find matching records in the available HR database for this request."
+)
+NO_SAFE_QUERY = (
+    "I couldn't safely retrieve this from the available HR database. "
+    "The question could not be mapped to a verified read-only query."
+)
 NO_EMPLOYEE_MATCH_PREFIX = "I couldn't find an employee matching"
+NO_INSUFFICIENT_EVIDENCE = (
+    "I found partial data, but I cannot fully verify the answer from the available HR database "
+    "and policy sources. Missing or insufficient evidence is noted below."
+)
 
 _NO_ANSWER_MESSAGES = (
     NO_DIRECT_ANSWER,
@@ -17,11 +32,16 @@ _NO_ANSWER_MESSAGES = (
     NO_MATCHING_DATA,
     NO_SAFE_QUERY,
     NO_EMPLOYEE_MATCH_PREFIX,
+    NO_INSUFFICIENT_EVIDENCE,
 )
 
 
 def _is_no_answer(answer: str) -> bool:
     return any(message in answer for message in _NO_ANSWER_MESSAGES)
+
+
+def answerish(sections: list[str]) -> str:
+    return "\n".join(sections)
 
 
 def _field(row: dict, name: str, default: str = "") -> str:
@@ -162,8 +182,31 @@ def _summarize_structured(operation: str, data: object) -> str | None:
     if operation == "employee_certifications":
         return _summarize_employee_certifications(data)
 
-    if operation == "sql_query":
+    if operation in {"sql_query", "training_gaps"}:
         return _summarize_sql(data)
+
+    if operation == "leave_compliance" and isinstance(data, dict):
+        rows = _rows(data.get("rows"))
+        limit = data.get("policy_limit_days")
+        basis = _field(data, "comparison_basis", "used_days_vs_allocated_only")
+        if not rows:
+            return NO_MATCHING_DATA
+        details = "; ".join(
+            f"{_field(row, 'employee_name', 'Unknown')} ({_field(row, 'employee_number')}) "
+            f"used {_field(row, 'used_days')} / allocated {_field(row, 'allocated_days')}"
+            + (f" / policy limit {limit}" if limit is not None else "")
+            for row in rows[:8]
+        )
+        suffix = f" and {len(rows) - 8} more." if len(rows) > 8 else "."
+        if limit is None:
+            return (
+                f"Found {len(rows)} potential leave compliance record(s) based on allocated days only: "
+                f"{details}{suffix} {NO_INSUFFICIENT_EVIDENCE}"
+            )
+        return (
+            f"Found {len(rows)} leave compliance record(s) (basis: {basis}, policy limit {limit} days): "
+            f"{details}{suffix}"
+        )
 
     if operation == "certification_counts_by_department" and rows:
         total_employees = sum(_count(row, "employees") for row in rows)
@@ -337,11 +380,21 @@ def deterministic_answer(state: AgentState) -> str:
     elif state.get("route") in {"policy", "hybrid"}:
         sections.append(NO_POLICY_ANSWER)
 
+    observations = [item for item in (state.get("observations") or []) if isinstance(item, dict)]
+    statuses = {str(item.get("status")) for item in observations}
     if not sections:
         sections.append(NO_DIRECT_ANSWER)
-
     answer = "\n".join(sections)
+    if "insufficient" in statuses and NO_INSUFFICIENT_EVIDENCE not in answer:
+        answer = f"{answer}\n{NO_INSUFFICIENT_EVIDENCE}"
     if "draft" in question.lower() or "write an email" in question.lower():
+        if _is_no_answer(answer):
+            return (
+                "Subject: HR information request\n\nHello team,\n\n"
+                "I could not draft a fully verified response because the requested information "
+                "is not available in the connected HR database or policy sources.\n\n"
+                f"{answer}\n\nKind regards,\nHR Team"
+            )
         return (
             "Subject: HR information request\n\nHello team,\n\n"
             "Please find below the information requested.\n\n"
@@ -393,10 +446,12 @@ class AnswerComposerAgent:
                     {
                         "role": "system",
                         "content": (
-                            "You are an HR assistant. Answer using only the supplied structured "
-                            "data and policy excerpts. Cite policy titles when relevant. If the "
-                            "context is insufficient, say so. Never fill gaps from general "
-                            "knowledge, and preserve any stated limitation. Be concise and factual."
+                            "You are an HR assistant. Answer using only supplied HR database data and "
+                            "retrieved policy excerpts. Never invent facts. If evidence is missing, "
+                            "conflicting, or not directly comparable, explicitly say the answer cannot "
+                            "be verified from available sources. For hybrid questions, connect policy "
+                            "limits/rules to employee records only when both are present; cite policy "
+                            "titles. Preserve stated limitations. Be concise and factual."
                         ),
                     },
                     {"role": "user", "content": context},

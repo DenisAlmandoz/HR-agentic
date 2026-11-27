@@ -1,0 +1,27 @@
+HR Agent - Questions to Ask
+
+Simple (HR database)
+1. What is the total headcount?
+2. How many employees are in each department?
+3. Tell me about EMP00001.
+4. Who is Alice Stone?
+5. Which certifications expire in the next 90 days?
+6. Which employees have Python or Azure skills?
+7. Who is currently on leave?
+8. Which employees completed Security Awareness training?
+
+Policy (knowledge base)
+9. What does the annual leave policy say?
+10. How much parental leave are employees entitled to?
+11. What is the expense and travel reimbursement process?
+12. What is the onboarding procedure for new hires?
+
+Complex / hybrid (HR DB + policy)
+13. Based on the annual leave policy, which employees exceeded permitted annual leave days, and by how much?
+14. How many employees did not complete Security Awareness training by department, and what compliance gap does that create?
+15. Compare leave balances and approved leave requests: who has under 5 days remaining, and what does the policy say about requesting leave?
+16. For EMP00001, summarize profile, skills, certifications, leave balance, training completions, and applicable policies.
+17. Which managers have direct reports with expiring certifications or incomplete mandatory training? Draft a follow-up email with citations.
+
+Notes
+- If information is not in the connected HR database or policy sources, the agent should explicitly state that it cannot verify/find it there.

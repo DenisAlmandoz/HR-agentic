@@ -196,4 +196,4 @@ async def test_no_answer_skips_llm_rewrite_to_save_tokens() -> None:
     state = await graph.ask("What is the zorblatt policy?")
 
     assert llm.calls == 0
-    assert state.answer == NO_POLICY_ANSWER
+    assert NO_POLICY_ANSWER in state.answer

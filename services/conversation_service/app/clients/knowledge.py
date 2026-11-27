@@ -2,6 +2,7 @@ from typing import Any
 
 from hr_services_common.contracts import KnowledgeIndexRequest
 from hr_services_common.http import ServiceHttpClient
+from rel_database.schemas.policy_rule import PolicyRuleResponse
 from vector_database.schemas.policy import IngestResponse, PolicyRead, PolicySearchResponse
 
 
@@ -36,3 +37,12 @@ class KnowledgeClient:
     async def reindex(self) -> int:
         payload = await self._http.request("POST", "/api/v1/knowledge/reindex")
         return int(payload.get("indexed_chunks", 0))
+
+    async def rules(self, *, rule_type: str | None = None, subject: str | None = None) -> PolicyRuleResponse:
+        params: dict[str, str] = {}
+        if rule_type:
+            params["rule_type"] = rule_type
+        if subject:
+            params["subject"] = subject
+        payload = await self._http.request("GET", "/api/v1/knowledge/rules", params=params)
+        return PolicyRuleResponse.model_validate(payload)

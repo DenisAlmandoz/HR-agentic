@@ -109,6 +109,26 @@ async def test_normalize_plan_keeps_simple_on_leave_question_as_active_leave() -
     assert plan.arguments == {}
 
 
+async def test_compliance_routes_to_hybrid_and_plans_leave_compliance() -> None:
+    router = QuestionRouterAgent(LLMProvider())
+    question = "Based on the annual leave policy, did any employee exceed permitted annual leave days?"
+    assert await router.route(question) == "hybrid"
+    agent = StructuredQueryAgent(EmployeeAnalyticsService(EmployeeRepository(object())), LLMProvider())
+    plan = agent._rule_plan(question)
+    assert plan.operation is OperationName.LEAVE_COMPLIANCE
+
+
+async def test_training_gap_question_plans_training_gaps() -> None:
+    agent = StructuredQueryAgent(EmployeeAnalyticsService(EmployeeRepository(object())), LLMProvider())
+    plan = agent._rule_plan("How many employees did not complete Security Awareness training?")
+    assert plan.operation is OperationName.TRAINING_GAPS
+
+
+async def test_employee_leave_balance_routes_structured() -> None:
+    router = QuestionRouterAgent(LLMProvider())
+    assert await router.route("What is Alice Stone's annual leave balance?") == "structured"
+
+
 async def test_structured_agent_executes(session, sample_data) -> None:
     analytics = EmployeeAnalyticsService(EmployeeRepository(session))
     agent = StructuredQueryAgent(analytics, LLMProvider())

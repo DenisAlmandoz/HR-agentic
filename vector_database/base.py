@@ -103,9 +103,25 @@ def relevant_policy_documents(query: str, documents: list[ScoredDocument]) -> li
         return []
     best_score = max(doc.score for doc in scored)
     threshold = max(0.05, best_score * 0.25)
-    return [
+    candidates = [doc for doc in scored if doc.score >= threshold]
+    # Prefer documents that share specific query terms; this avoids pulling in
+    # sibling policies that only overlap on generic words like "leave".
+    matched = [
         doc
-        for doc in scored
-        if doc.score >= threshold
-        and query_terms & _terms(f"{doc.metadata.get('title', '')} {doc.text}")
+        for doc in candidates
+        if query_terms & _terms(f"{doc.metadata.get('title', '')} {doc.text}")
     ]
+    if not matched:
+        return []
+    # If query contains terms that appear in only some matched titles, keep those.
+    title_terms = [_terms(str(doc.metadata.get("title", ""))) for doc in matched]
+    specific_terms = {term for term in query_terms if sum(term in terms for terms in title_terms) == 1}
+    if specific_terms:
+        narrowed = [
+            doc
+            for doc, terms in zip(matched, title_terms, strict=True)
+            if specific_terms & terms
+        ]
+        if narrowed:
+            return narrowed
+    return matched

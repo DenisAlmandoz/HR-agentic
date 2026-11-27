@@ -9,8 +9,8 @@ def test_golden_dataset_loads_and_validates() -> None:
     dataset = DatasetLoader().load()
 
     assert dataset.dataset_name == "HR Assistant Golden Dataset"
-    assert len(dataset.test_cases) == 4
-    assert len({case.id for case in dataset.test_cases}) == 4
+    assert len(dataset.test_cases) >= 15
+    assert len({case.id for case in dataset.test_cases}) == len(dataset.test_cases)
 
 
 def test_expected_routes_and_tools_match_runtime_registry() -> None:
@@ -28,7 +28,8 @@ def test_filtering_by_case_category_and_tag() -> None:
     dataset = loader.load()
 
     assert [case.id for case in loader.filter_cases(dataset, case_id="HR-003")] == ["HR-003"]
-    assert [case.id for case in loader.filter_cases(dataset, category="policy_rag")] == ["HR-003"]
+    policy_rag = {case.id for case in loader.filter_cases(dataset, category="policy_rag")}
+    assert {"HR-003", "HR-014", "HR-015"} <= policy_rag
     assert "HR-004" in {case.id for case in loader.filter_cases(dataset, tag="regression")}
     with pytest.raises(ValueError, match="Unknown golden case"):
         loader.filter_cases(dataset, case_id="HR-999")

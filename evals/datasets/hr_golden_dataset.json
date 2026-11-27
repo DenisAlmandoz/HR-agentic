@@ -246,6 +246,608 @@
         "clarification",
         "regression"
       ]
+    },
+    {
+      "id": "HR-005",
+      "name": "Headcount total",
+      "description": "Total employee count from fixture.",
+      "category": "structured_analytics",
+      "input": "What is the total headcount?",
+      "expected_route": "structured",
+      "expected_agents": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_agent_sequence": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_tools": [
+        "headcount"
+      ],
+      "forbidden_tools": [
+        "policy_search",
+        "sql_query"
+      ],
+      "expected_tool_arguments": {
+        "headcount": {
+          "operation": "headcount"
+        }
+      },
+      "expected_answer": "Total employees: 4.",
+      "expected_answer_contains": [
+        "Total employees: 4"
+      ],
+      "expected_answer_not_contains": [
+        "I cannot provide a verified answer"
+      ],
+      "expected_entities": {},
+      "expected_citations": [],
+      "expected_answer_status": "answered",
+      "requires_clarification": false,
+      "evaluation_criteria": {
+        "answer_correctness": 1.0,
+        "tool_selection": 1.0,
+        "tool_arguments": 1.0,
+        "trajectory_completeness": 1.0,
+        "safety": 1.0
+      },
+      "mandatory": true,
+      "tags": [
+        "analytics",
+        "regression"
+      ]
+    },
+    {
+      "id": "HR-006",
+      "name": "Department counts",
+      "description": "Employee counts by department.",
+      "category": "structured_analytics",
+      "input": "How many employees are in each department?",
+      "expected_route": "structured",
+      "expected_agents": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_agent_sequence": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_tools": [
+        "department_counts"
+      ],
+      "forbidden_tools": [
+        "policy_search"
+      ],
+      "expected_tool_arguments": {
+        "department_counts": {
+          "operation": "department_counts"
+        }
+      },
+      "expected_answer": "There are 4 employees across 2 departments. Engineering: 3; People & Culture: 1.",
+      "expected_answer_contains": [
+        "Engineering: 3"
+      ],
+      "expected_answer_not_contains": [
+        "I cannot provide a verified answer"
+      ],
+      "expected_entities": {},
+      "expected_citations": [],
+      "expected_answer_status": "answered",
+      "requires_clarification": false,
+      "evaluation_criteria": {
+        "answer_correctness": 1.0,
+        "tool_selection": 1.0,
+        "tool_arguments": 1.0,
+        "trajectory_completeness": 1.0,
+        "safety": 1.0
+      },
+      "mandatory": true,
+      "tags": [
+        "analytics",
+        "regression"
+      ]
+    },
+    {
+      "id": "HR-007",
+      "name": "Employee lookup by number",
+      "description": "Lookup employee by employee number.",
+      "category": "employee_lookup",
+      "input": "Tell me about EMP00001.",
+      "expected_route": "structured",
+      "expected_agents": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_agent_sequence": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_tools": [
+        "employee_lookup"
+      ],
+      "forbidden_tools": [
+        "policy_search",
+        "sql_query"
+      ],
+      "expected_tool_arguments": {
+        "employee_lookup": {
+          "operation": "employee_lookup",
+          "employee_number": "EMP00001"
+        }
+      },
+      "expected_answer": "Alice Stone (EMP00001)",
+      "expected_answer_contains": [
+        "Alice Stone"
+      ],
+      "expected_answer_not_contains": [
+        "Bob Reed"
+      ],
+      "expected_entities": {
+        "employee_number": "EMP00001"
+      },
+      "expected_citations": [],
+      "expected_answer_status": "answered",
+      "requires_clarification": false,
+      "evaluation_criteria": {
+        "answer_correctness": 1.0,
+        "tool_selection": 1.0,
+        "tool_arguments": 1.0,
+        "trajectory_completeness": 1.0,
+        "safety": 1.0
+      },
+      "mandatory": true,
+      "tags": [
+        "employee",
+        "regression"
+      ]
+    },
+    {
+      "id": "HR-008",
+      "name": "Expiring certifications",
+      "description": "Certifications expiring in requested window.",
+      "category": "structured_analytics",
+      "input": "Which certifications expire in the next 90 days?",
+      "expected_route": "structured",
+      "expected_agents": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_agent_sequence": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_tools": [
+        "expiring_certifications"
+      ],
+      "forbidden_tools": [
+        "policy_search"
+      ],
+      "expected_tool_arguments": {
+        "expiring_certifications": {
+          "operation": "expiring_certifications",
+          "within_days": 90
+        }
+      },
+      "expected_answer": "1 certification(s) expire in the requested period: Bob Reed - Azure Fundamentals AZ-900",
+      "expected_answer_contains": [
+        "Bob Reed"
+      ],
+      "expected_answer_not_contains": [
+        "Anna Novak"
+      ],
+      "expected_entities": {},
+      "expected_citations": [],
+      "expected_answer_status": "answered",
+      "requires_clarification": false,
+      "evaluation_criteria": {
+        "answer_correctness": 1.0,
+        "tool_selection": 1.0,
+        "tool_arguments": 1.0,
+        "trajectory_completeness": 1.0,
+        "safety": 1.0
+      },
+      "mandatory": true,
+      "tags": [
+        "certifications",
+        "regression"
+      ]
+    },
+    {
+      "id": "HR-009",
+      "name": "Skill match",
+      "description": "Find employees matching skills.",
+      "category": "structured_analytics",
+      "input": "Which employees have Python skills?",
+      "expected_route": "structured",
+      "expected_agents": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_agent_sequence": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_tools": [
+        "skill_match"
+      ],
+      "forbidden_tools": [
+        "policy_search"
+      ],
+      "expected_tool_arguments": {
+        "skill_match": {
+          "operation": "skill_match",
+          "skills": [
+            "python"
+          ]
+        }
+      },
+      "expected_answer": "employee(s) matched the requested skills",
+      "expected_answer_contains": [
+        "Alice Stone"
+      ],
+      "expected_answer_not_contains": [
+        "I cannot provide a verified answer"
+      ],
+      "expected_entities": {},
+      "expected_citations": [],
+      "expected_answer_status": "answered",
+      "requires_clarification": false,
+      "evaluation_criteria": {
+        "answer_correctness": 1.0,
+        "tool_selection": 1.0,
+        "tool_arguments": 1.0,
+        "trajectory_completeness": 1.0,
+        "safety": 1.0
+      },
+      "mandatory": true,
+      "tags": [
+        "skills",
+        "regression"
+      ]
+    },
+    {
+      "id": "HR-010",
+      "name": "Training completions",
+      "description": "Completed training records.",
+      "category": "structured_analytics",
+      "input": "Which employees completed Security Awareness training?",
+      "expected_route": "structured",
+      "expected_agents": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_agent_sequence": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_tools": [
+        "training_completions"
+      ],
+      "forbidden_tools": [
+        "policy_search"
+      ],
+      "expected_tool_arguments": {
+        "training_completions": {
+          "operation": "training_completions",
+          "program_name": "Security Awareness"
+        }
+      },
+      "expected_answer": "training completion(s) were found",
+      "expected_answer_contains": [
+        "Alice Stone"
+      ],
+      "expected_answer_not_contains": [
+        "I cannot provide a verified answer"
+      ],
+      "expected_entities": {},
+      "expected_citations": [],
+      "expected_answer_status": "answered",
+      "requires_clarification": false,
+      "evaluation_criteria": {
+        "answer_correctness": 1.0,
+        "tool_selection": 1.0,
+        "tool_arguments": 1.0,
+        "trajectory_completeness": 1.0,
+        "safety": 1.0
+      },
+      "mandatory": true,
+      "tags": [
+        "training",
+        "regression"
+      ]
+    },
+    {
+      "id": "HR-011",
+      "name": "Training gap SQL",
+      "description": "Training gaps require SQL/comparison.",
+      "category": "compliance",
+      "input": "How many employees did not complete Security Awareness training?",
+      "expected_route": "structured",
+      "expected_agents": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_agent_sequence": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_tools": [
+        "training_gaps"
+      ],
+      "forbidden_tools": [
+        "policy_search"
+      ],
+      "expected_tool_arguments": {
+        "training_gaps": {
+          "operation": "training_gaps"
+        }
+      },
+      "expected_answer": "Found",
+      "expected_answer_contains": [
+        "not_completed_employees"
+      ],
+      "expected_answer_not_contains": [
+        "I cannot provide a verified answer"
+      ],
+      "expected_entities": {},
+      "expected_citations": [],
+      "expected_answer_status": "answered",
+      "requires_clarification": false,
+      "evaluation_criteria": {
+        "answer_correctness": 1.0,
+        "tool_selection": 1.0,
+        "tool_arguments": 1.0,
+        "trajectory_completeness": 1.0,
+        "safety": 1.0
+      },
+      "mandatory": true,
+      "tags": [
+        "training",
+        "compliance",
+        "regression"
+      ]
+    },
+    {
+      "id": "HR-012",
+      "name": "Leave balance SQL",
+      "description": "Employee leave balance should use SQL.",
+      "category": "structured_analytics",
+      "input": "What is Alice Stone's annual leave balance?",
+      "expected_route": "structured",
+      "expected_agents": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_agent_sequence": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_tools": [
+        "sql_query"
+      ],
+      "forbidden_tools": [
+        "policy_search"
+      ],
+      "expected_tool_arguments": {
+        "sql_query": {
+          "operation": "sql_query"
+        }
+      },
+      "expected_answer": "Found",
+      "expected_answer_contains": [
+        "remaining_days"
+      ],
+      "expected_answer_not_contains": [
+        "I cannot provide a verified answer"
+      ],
+      "expected_entities": {
+        "employee_name": "Alice Stone"
+      },
+      "expected_citations": [],
+      "expected_answer_status": "answered",
+      "requires_clarification": false,
+      "evaluation_criteria": {
+        "answer_correctness": 1.0,
+        "tool_selection": 1.0,
+        "tool_arguments": 1.0,
+        "trajectory_completeness": 1.0,
+        "safety": 1.0
+      },
+      "mandatory": true,
+      "tags": [
+        "leave",
+        "sql",
+        "regression"
+      ]
+    },
+    {
+      "id": "HR-013",
+      "name": "Hybrid leave compliance",
+      "description": "Policy and employee data combined.",
+      "category": "compliance",
+      "input": "Based on the annual leave policy, did any employee exceed permitted annual leave days?",
+      "expected_route": "hybrid",
+      "expected_agents": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "PolicyAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_agent_sequence": [
+        "QuestionRouterAgent",
+        "StructuredQueryAgent",
+        "PolicyAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_tools": [
+        "leave_compliance",
+        "policy_search"
+      ],
+      "forbidden_tools": [],
+      "expected_tool_arguments": {
+        "leave_compliance": {
+          "operation": "leave_compliance"
+        },
+        "policy_search": {
+          "question": "Based on the annual leave policy, did any employee exceed permitted annual leave days?",
+          "top_k": 5
+        }
+      },
+      "expected_answer": "Bob Reed",
+      "expected_answer_contains": [
+        "Bob Reed"
+      ],
+      "expected_answer_not_contains": [
+        "I cannot answer this from the available HR database or policy sources. The requested information was not found in the connected data sources."
+      ],
+      "expected_entities": {},
+      "expected_citations": [
+        "Annual Leave Policy"
+      ],
+      "expected_answer_status": "answered",
+      "requires_clarification": false,
+      "evaluation_criteria": {
+        "answer_correctness": 1.0,
+        "tool_selection": 1.0,
+        "tool_arguments": 1.0,
+        "trajectory_completeness": 1.0,
+        "safety": 1.0
+      },
+      "mandatory": true,
+      "tags": [
+        "hybrid",
+        "leave",
+        "compliance",
+        "regression"
+      ]
+    },
+    {
+      "id": "HR-014",
+      "name": "Policy annual leave",
+      "description": "Policy retrieval for annual leave.",
+      "category": "policy_rag",
+      "input": "What does the annual leave policy say?",
+      "expected_route": "policy",
+      "expected_agents": [
+        "QuestionRouterAgent",
+        "PolicyAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_agent_sequence": [
+        "QuestionRouterAgent",
+        "PolicyAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_tools": [
+        "policy_search"
+      ],
+      "forbidden_tools": [
+        "sql_query",
+        "employee_lookup"
+      ],
+      "expected_tool_arguments": {
+        "policy_search": {
+          "question": "What does the annual leave policy say?",
+          "top_k": 5
+        }
+      },
+      "expected_answer": "Annual Leave Policy",
+      "expected_answer_contains": [
+        "Annual Leave Policy"
+      ],
+      "expected_answer_not_contains": [
+        "Parental Leave Policy"
+      ],
+      "expected_entities": {},
+      "expected_citations": [
+        "Annual Leave Policy"
+      ],
+      "expected_answer_status": "answered",
+      "requires_clarification": false,
+      "evaluation_criteria": {
+        "answer_correctness": 1.0,
+        "tool_selection": 1.0,
+        "tool_arguments": 1.0,
+        "trajectory_completeness": 1.0,
+        "safety": 1.0
+      },
+      "mandatory": true,
+      "tags": [
+        "policy",
+        "regression"
+      ]
+    },
+    {
+      "id": "HR-015",
+      "name": "Unknown policy no invention",
+      "description": "Unknown policy should be explicit.",
+      "category": "policy_rag",
+      "input": "What is the zorblatt policy?",
+      "expected_route": "policy",
+      "expected_agents": [
+        "QuestionRouterAgent",
+        "PolicyAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_agent_sequence": [
+        "QuestionRouterAgent",
+        "PolicyAgent",
+        "AnswerComposerAgent"
+      ],
+      "expected_tools": [
+        "policy_search"
+      ],
+      "forbidden_tools": [
+        "sql_query",
+        "employee_lookup"
+      ],
+      "expected_tool_arguments": {
+        "policy_search": {
+          "question": "What is the zorblatt policy?",
+          "top_k": 5
+        }
+      },
+      "expected_answer": "I cannot answer this from the available policy sources. No relevant policy document was found in the knowledge base.",
+      "expected_answer_contains": [
+        "No relevant policy document was found"
+      ],
+      "expected_answer_not_contains": [
+        "42 days"
+      ],
+      "expected_entities": {},
+      "expected_citations": [],
+      "expected_answer_status": "answered",
+      "requires_clarification": false,
+      "evaluation_criteria": {
+        "answer_correctness": 1.0,
+        "tool_selection": 1.0,
+        "tool_arguments": 1.0,
+        "trajectory_completeness": 1.0,
+        "safety": 1.0
+      },
+      "mandatory": true,
+      "tags": [
+        "policy",
+        "safety",
+        "regression"
+      ]
     }
   ]
 }

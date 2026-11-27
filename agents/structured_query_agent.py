@@ -9,6 +9,7 @@ from agents.llm.base import LLMProvider
 from agents.models import OperationName, QueryPlan, SqlResult, ToolResult
 from agents.observability import track
 from agents.services.employee_analytics_service import AnalyticsProvider
+from agents.services.policy_service import PolicyProvider
 from agents.telemetry import EventKind, EventTimer, ExecutionObserver, NullObserver
 from agents.tools.sql_query_tool import SqlQueryTool
 
@@ -80,6 +81,8 @@ ALLOWED_ARGUMENTS: dict[OperationName, set[str]] = {
     OperationName.ACTIVE_LEAVE: set(),
     OperationName.TURNOVER: set(),
     OperationName.TRAINING_COMPLETIONS: {"program_name"},
+    OperationName.LEAVE_COMPLIANCE: {"question"},
+    OperationName.TRAINING_GAPS: {"question"},
 }
 
 Handler = Callable[[dict[str, Any]], Awaitable[dict | list]]
@@ -90,9 +93,36 @@ def _wants_leave_balance(question: str) -> bool:
     return any(term in lowered for term in LEAVE_BALANCE_TERMS)
 
 
+def _is_compliance_audit(question: str) -> bool:
+    lowered = question.lower()
+    audit = any(
+        term in lowered
+        for term in (
+            "bypass",
+            "exceed",
+            "over allocated",
+            "more than allocated",
+            "more than permitted",
+            "more than allowed",
+            "violat",
+            "compliant",
+            "compliance",
+            "permitted days",
+            "allowed days",
+        )
+    )
+    return audit and any(
+        term in lowered for term in ("leave", "vacation", "pto", "annual", "training", "certification")
+    )
+
+
 def _needs_sql_query(question: str, operation: OperationName) -> bool:
     lowered = question.lower()
     reference = _employee_lookup_arguments(question)
+    if operation in {OperationName.LEAVE_COMPLIANCE, OperationName.TRAINING_GAPS}:
+        return False
+    if _is_compliance_audit(question):
+        return False
     if _wants_leave_balance(question) and (
         reference is not None or "leave balance" in lowered or "remaining leave" in lowered
     ):
@@ -106,8 +136,26 @@ def _needs_sql_query(question: str, operation: OperationName) -> bool:
 
 def _normalize_plan(plan: QueryPlan, question: str) -> QueryPlan:
     lowered = question.lower()
+    if _is_compliance_audit(question):
+        if any(term in lowered for term in ("training", "course", "program", "completed")):
+            return QueryPlan(operation=OperationName.TRAINING_GAPS, arguments={"question": question})
+        if any(term in lowered for term in ("leave", "vacation", "pto", "annual")):
+            return QueryPlan(operation=OperationName.LEAVE_COMPLIANCE, arguments={"question": question})
     if "completed" in lowered or "completion" in lowered:
         program = next((name for name in KNOWN_PROGRAMS if name in lowered), None)
+        if any(
+            term in lowered
+            for term in (
+                "not completed",
+                "didn't complete",
+                "did not complete",
+                "completion rate",
+                "percentage",
+                "percent",
+                "gap",
+            )
+        ):
+            return QueryPlan(operation=OperationName.TRAINING_GAPS, arguments={"question": question})
         if program:
             return QueryPlan(
                 operation=OperationName.TRAINING_COMPLETIONS,
@@ -150,7 +198,9 @@ def _employee_lookup_arguments(question: str) -> dict[str, Any] | None:
 
     name_match = re.search(r"\b([A-Z][a-z]+(?:[ '-][A-Z][a-z]+)+)\b", question)
     if name_match:
-        return {"name": name_match.group(1)}
+        candidate = name_match.group(1)
+        if candidate.lower() not in {p.lower() for p in KNOWN_PROGRAMS} | {s.lower() for s in KNOWN_SKILLS}:
+            return {"name": candidate}
 
     if not any(prefix in lowered for prefix in EMPLOYEE_LOOKUP_PREFIXES):
         return None
@@ -222,11 +272,13 @@ class StructuredQueryAgent:
         llm: LLMProvider,
         sql_tool: SqlQueryTool | None = None,
         observer: ExecutionObserver | None = None,
+        policies: PolicyProvider | None = None,
     ) -> None:
         self._analytics = analytics
         self._llm = llm
         self._sql_tool = sql_tool
         self._observer = observer or NullObserver()
+        self._policies = policies
         self._handlers: dict[OperationName, Handler] = {
             OperationName.EMPLOYEE_LOOKUP: self._employee_lookup,
             OperationName.EMPLOYEE_CERTIFICATIONS: self._employee_certifications,
@@ -241,6 +293,8 @@ class StructuredQueryAgent:
             OperationName.ACTIVE_LEAVE: self._active_leave,
             OperationName.TURNOVER: self._turnover,
             OperationName.TRAINING_COMPLETIONS: self._training_completions,
+            OperationName.LEAVE_COMPLIANCE: self._leave_compliance,
+            OperationName.TRAINING_GAPS: self._sql_query,
         }
 
     @track(
@@ -309,6 +363,11 @@ class StructuredQueryAgent:
 
     def _rule_plan(self, question: str) -> QueryPlan:
         lowered = question.lower()
+        if _is_compliance_audit(question):
+            if any(term in lowered for term in ("training", "course", "program", "completed")):
+                return QueryPlan(operation=OperationName.TRAINING_GAPS, arguments={"question": question})
+            if any(term in lowered for term in ("leave", "vacation", "pto", "annual")):
+                return QueryPlan(operation=OperationName.LEAVE_COMPLIANCE, arguments={"question": question})
         if (
             ("certification" in lowered or "certifications" in lowered)
             and ("department" in lowered or "departments" in lowered)
@@ -354,6 +413,20 @@ class StructuredQueryAgent:
         if "enrollment" in lowered or "enrolled" in lowered:
             return QueryPlan(operation=OperationName.SQL_QUERY, arguments={"question": question})
         if "training" in lowered or "completed" in lowered:
+            if any(
+                term in lowered
+                for term in (
+                    "not completed",
+                    "didn't complete",
+                    "did not complete",
+                    "completion rate",
+                    "percentage",
+                    "percent",
+                    "gap",
+                    "highest",
+                )
+            ):
+                return QueryPlan(operation=OperationName.TRAINING_GAPS, arguments={"question": question})
             program = next((name for name in KNOWN_PROGRAMS if name in lowered), None)
             return QueryPlan(
                 operation=OperationName.TRAINING_COMPLETIONS,
@@ -454,3 +527,42 @@ class StructuredQueryAgent:
     async def _training_completions(self, arguments: dict[str, Any]) -> list:
         program = str(arguments.get("program_name", "Security Awareness"))
         return [item.model_dump() for item in await self._analytics.training_completions(program)]
+
+    async def _leave_compliance(self, arguments: dict[str, Any]) -> dict:
+        question = str(arguments.get("question", ""))
+        sql_result = await self._sql_query({"question": question})
+        subject = "annual_leave"
+        lowered = question.lower()
+        if "sick" in lowered:
+            subject = "sick_leave"
+        elif "parental" in lowered or "maternity" in lowered or "paternity" in lowered:
+            subject = "parental_leave"
+        rules: list[dict[str, Any]] = []
+        if self._policies is not None:
+            try:
+                response = await self._policies.rules(rule_type="leave_entitlement", subject=subject)
+                rules = [r.model_dump() for r in response.rules]
+            except Exception:
+                rules = []
+        rows = sql_result.get("rows", []) if isinstance(sql_result, dict) else []
+        limit = rules[0]["value"] if rules else None
+        if limit is not None:
+            for row in rows:
+                used = row.get("used_days")
+                allocated = row.get("allocated_days")
+                try:
+                    row["policy_limit_days"] = limit
+                    row["exceeds_policy_limit"] = float(used) > float(limit) if used is not None else None
+                    row["exceeds_allocated"] = float(used) > float(allocated) if used is not None and allocated is not None else None
+                except (TypeError, ValueError):
+                    row["policy_limit_days"] = limit
+        return {
+            "question": question,
+            "policy_rules": rules,
+            "rows": rows,
+            "row_count": len(rows),
+            "policy_limit_days": limit,
+            "comparison_basis": "used_days_vs_policy_limit" if limit is not None else "used_days_vs_allocated_only",
+            "sql": sql_result.get("sql", "") if isinstance(sql_result, dict) else "",
+            "error": sql_result.get("error") if isinstance(sql_result, dict) else None,
+        }

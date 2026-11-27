@@ -4,7 +4,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rel_database.enums import IngestionStatus, PolicyStatus
-from rel_database.models import HRPolicy, IngestionJob, PolicyChunk
+from rel_database.models import HRPolicy, IngestionJob, PolicyChunk, PolicyRule
 from rel_database.repositories.base import SQLAlchemyRepository
 
 
@@ -42,14 +42,36 @@ class PolicyRepository(SQLAlchemyRepository[HRPolicy]):
         )
         return list(rows)
 
-    async def create_with_chunks(self, policy: HRPolicy, chunks: list[PolicyChunk]) -> HRPolicy:
+    async def create_with_chunks(
+        self, policy: HRPolicy, chunks: list[PolicyChunk], rules: list[PolicyRule] | None = None
+    ) -> HRPolicy:
         self.session.add(policy)
         await self.session.flush()
         for chunk in chunks:
             chunk.policy_id = policy.id
             self.session.add(chunk)
+        for rule in rules or []:
+            rule.policy_id = policy.id
+            self.session.add(rule)
         await self.session.flush()
         return policy
+
+    async def replace_rules(self, policy_id: UUID, rules: list[PolicyRule]) -> None:
+        await self.session.execute(delete(PolicyRule).where(PolicyRule.policy_id == policy_id))
+        for rule in rules:
+            rule.policy_id = policy_id
+            self.session.add(rule)
+        await self.session.flush()
+
+    async def list_rules(self, policy_id: UUID | None = None, rule_type: str | None = None) -> list[PolicyRule]:
+        stmt = select(PolicyRule).join(HRPolicy, HRPolicy.id == PolicyRule.policy_id)
+        if policy_id is not None:
+            stmt = stmt.where(PolicyRule.policy_id == policy_id)
+        if rule_type is not None:
+            stmt = stmt.where(PolicyRule.rule_type == rule_type)
+        stmt = stmt.where(HRPolicy.status == PolicyStatus.ACTIVE).order_by(HRPolicy.title)
+        rows = await self.session.scalars(stmt)
+        return list(rows)
 
     async def create_job(
         self, source_uri: str, actor: str, status: IngestionStatus = IngestionStatus.RUNNING
@@ -66,6 +88,7 @@ class PolicyRepository(SQLAlchemyRepository[HRPolicy]):
         await self.session.flush()
 
     async def delete_all(self) -> None:
+        await self.session.execute(delete(PolicyRule))
         await self.session.execute(delete(PolicyChunk))
         await self.session.execute(delete(IngestionJob))
         await self.session.execute(delete(HRPolicy))

@@ -203,7 +203,8 @@ class SupervisorAgent:
         if state.route == "hybrid":
             candidates.extend(step for step in ("structured", "policy") if step not in executed)
         for observation in observations:
-            if observation.get("status") not in {"empty", "error"}:
+            status = observation.get("status")
+            if status not in {"empty", "error", "insufficient"}:
                 continue
             step = str(observation.get("step"))
             if step == "structured" and "policy" not in executed:
@@ -292,6 +293,7 @@ class SupervisorAgent:
         data = result.get("data")
         plan = result.get("plan") or {}
         operation = str(plan.get("operation", "")) if isinstance(plan, dict) else ""
+        question = str(state.get("question", "")).lower()
 
         if isinstance(data, dict) and data.get("error"):
             return AgentObservation(
@@ -339,6 +341,19 @@ class SupervisorAgent:
                     status="empty",
                     summary="no rows returned",
                 )
+            if operation in {"leave_compliance", "training_gaps"} and isinstance(data.get("rows"), list):
+                rows = data["rows"]
+                has_policy = bool(data.get("policy_rules")) or data.get("policy_limit_days") is not None
+                if operation == "leave_compliance" and any(
+                    term in question for term in ("bypass", "exceed", "violat", "compliant")
+                ) and rows and not has_policy:
+                    return AgentObservation(
+                        step=step,
+                        agent=agent,
+                        operation=operation,
+                        status="insufficient",
+                        summary="comparison rows found; policy rule evidence missing",
+                    )
             for name in ("row_count", "employee_count", "total_employees"):
                 if name in data:
                     return AgentObservation(
@@ -348,6 +363,25 @@ class SupervisorAgent:
                         status="ok",
                         summary=f"{name}={data[name]}",
                     )
+        if operation == "training_completions" and isinstance(data, list) and any(
+            term in question
+            for term in (
+                "not completed",
+                "didn't complete",
+                "did not complete",
+                "percentage",
+                "percent",
+                "highest",
+                "department",
+            )
+        ):
+            return AgentObservation(
+                step=step,
+                agent=agent,
+                operation=operation,
+                status="insufficient",
+                summary="completions only; missing totals/gap breakdown",
+            )
         count = len(data) if isinstance(data, list) else 1
         return AgentObservation(
             step=step,

@@ -6,6 +6,7 @@ from hr_services_common.contracts import (
     KnowledgeIndexRequest,
     KnowledgeSearchRequest,
 )
+from rel_database.schemas.policy_rule import PolicyRuleResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from vector_database.base import ScoredDocument
 from vector_database.schemas.policy import IngestResponse, PolicyRead, PolicySearchResponse
@@ -102,6 +103,17 @@ async def reindex(
 ) -> dict[str, int]:
     require_role(principal, Role.HR_ADMIN)
     return {"indexed_chunks": await service.reindex()}
+
+
+@router.get("/knowledge/rules", response_model=PolicyRuleResponse)
+async def rules(
+    rule_type: str | None = Query(default=None),
+    subject: str | None = Query(default=None),
+    service: KnowledgeService = Depends(get_service),
+    principal: Principal = Depends(get_principal),
+) -> PolicyRuleResponse:
+    require_role(principal, Role.HR_VIEWER)
+    return await service.rules(rule_type=rule_type, subject=subject)
 
 
 @router.post("/policies/search", response_model=PolicySearchResponse)

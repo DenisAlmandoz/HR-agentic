@@ -1,0 +1,12 @@
+Complex HR DB + Vector/Policy Test Questions
+
+1. Based on the annual leave policy, which employees have used more annual leave days than the policy allows, and by how much does each exceed the limit?
+2. For each department, what is the average number of certifications per employee, and which departments fall below the company average?
+3. Which active employees in Engineering have Python or Azure skills but have not completed Security Awareness training? Include manager and location.
+4. Compare leave balances and approved leave requests: who has remaining annual leave under 5 days, and what does the annual leave policy say about requesting leave?
+5. Which certifications expire in the next 90 days, who holds them, and what policy/process should HR follow for renewal/compliance tracking?
+6. How many employees did not complete Security Awareness training by department, and what policy risk or compliance gap does that create?
+7. Who is currently on leave, what are their departments and leave types, and do any of those leave types conflict with relevant policy entitlements?
+8. Give a grounded HR compliance audit: find employees whose used annual leave exceeds allocated or policy-permitted days, cite the policy rule, and list missing evidence if any.
+9. For Alice Stone (or EMP00001), summarize profile, skills, certifications, leave balance, training completions, and any applicable leave/training policies.
+10. Which managers have direct reports with expiring certifications or incomplete mandatory training, and draft a concise HR follow-up email with citations/data.

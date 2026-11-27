@@ -13,6 +13,7 @@ class EvaluationCategory(StrEnum):
     AMBIGUOUS_REFERENCE = "ambiguous_reference"
     HYBRID = "hybrid"
     REPORT = "report"
+    COMPLIANCE = "compliance"
 
 
 class ExpectedAnswerStatus(StrEnum):

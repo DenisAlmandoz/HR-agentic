@@ -1,0 +1,21 @@
+Hybrid (structured + policy)
+- How many employees are in each location, and what does the travel reimbursement policy say?
+- Which certifications expire in the next 90 days, and what policy covers certification or compliance requirements?
+- How many employees are currently on leave, and what are the PTO entitlement rules?
+- How many employees completed Security Awareness training, and what does the security policy require?
+
+Structured analytics
+- What is the average number of certifications per department?
+- Show headcount by location and employment status.
+- Which employees have Python and SQL skills? Include their departments.
+- What is turnover by department?
+
+Employee-specific
+- Show me the profile for employee EMP00001 (Amara Okafor).
+- What certifications does EMP00002 (Liam Okafor) have?
+- Who is EMP00003 (Sofia Okafor)'s manager, and what is their leave balance?
+- Which training has EMP00004 (Noah Okafor) completed?
+
+Report / stress test
+- Generate a full HR report.
+- Compare department headcount and turnover, then summarize any onboarding or retention-related policy.

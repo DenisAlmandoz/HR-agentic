@@ -16,17 +16,18 @@ async def test_runner_executes_all_golden_cases(tmp_path) -> None:
     report = await runner.run()
     saved = JsonReporter().read(Path(report.generated_report_path))
 
-    assert report.total_cases == 4
-    assert report.passed == 4
+    assert report.total_cases >= 15
+    assert report.passed == report.total_cases
     assert report.pass_rate == 1.0
     assert runner.exit_code(report) == 0
     assert saved.dataset == "HR Assistant Golden Dataset"
-    assert [result.test_case_id for result in saved.results] == [
+    assert {result.test_case_id for result in saved.results} >= {
         "HR-001",
         "HR-002",
         "HR-003",
         "HR-004",
-    ]
+        "HR-013",
+    }
     assert all(result.trajectory.step_count > 0 for result in saved.results)
     assert all(
         result.trajectory.tool_calls or not result.trajectory.tools_executed
@@ -52,8 +53,8 @@ async def test_runner_supports_single_case_category_and_tag_filters(tmp_path) ->
     by_tag = await runner.run(tag="safety")
 
     assert [result.test_case_id for result in by_case.results] == ["HR-003"]
-    assert [result.test_case_id for result in by_category.results] == ["HR-003"]
-    assert [result.test_case_id for result in by_tag.results] == ["HR-004"]
+    assert {"HR-003", "HR-014", "HR-015"} <= {result.test_case_id for result in by_category.results}
+    assert {"HR-004", "HR-015"} <= {result.test_case_id for result in by_tag.results}
 
 
 async def test_runner_detects_expected_answer_regression(tmp_path) -> None:

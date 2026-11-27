@@ -25,6 +25,8 @@ class OperationName(StrEnum):
     ACTIVE_LEAVE = "active_leave"
     TURNOVER = "turnover"
     TRAINING_COMPLETIONS = "training_completions"
+    LEAVE_COMPLIANCE = "leave_compliance"
+    TRAINING_GAPS = "training_gaps"
 
 
 class QueryPlan(BaseModel):

@@ -9,8 +9,9 @@ from hr_services_common.contracts import (
     KnowledgeSearchRequest,
 )
 from rel_database.enums import IngestionStatus
-from rel_database.models import HRPolicy, IngestionJob, PolicyChunk
+from rel_database.models import HRPolicy, IngestionJob, PolicyChunk, PolicyRule
 from rel_database.repositories.policy import PolicyRepository
+from rel_database.schemas.policy_rule import PolicyRuleRead, PolicyRuleResponse
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from vector_database.base import (
@@ -20,6 +21,7 @@ from vector_database.base import (
     relevant_policy_documents,
 )
 from vector_database.ingestion.pipeline import IngestionPipeline
+from vector_database.ingestion.rule_extraction import extract_policy_rules
 from vector_database.schemas.policy import (
     IngestRequest,
     IngestResponse,
@@ -91,6 +93,25 @@ class KnowledgeService:
             )
             if existing is not None:
                 chunks = await self._repository.list_chunks(existing.id)
+                rules = await self._repository.list_rules(policy_id=existing.id)
+                if not rules:
+                    extracted = [
+                        PolicyRule(
+                            policy_id=existing.id,
+                            rule_type=rule.rule_type,
+                            subject=rule.subject,
+                            value=rule.value,
+                            unit=rule.unit,
+                            comparison=rule.comparison,
+                            period=rule.period,
+                            confidence=rule.confidence,
+                            source_excerpt=rule.source_excerpt,
+                        )
+                        for rule in extract_policy_rules(existing.title, "\n".join(c.content for c in chunks))
+                    ]
+                    if extracted:
+                        await self._repository.replace_rules(existing.id, extracted)
+                        await self._session.commit()
                 indexed = await self._vector_store.upsert(_documents(existing, chunks))
                 return IngestResponse(policy_id=existing.id, chunks=indexed, indexed=True)
 
@@ -130,10 +151,37 @@ class KnowledgeService:
                 document_ids.append(f"{policy.id}:{chunk.chunk_index}")
         self._vector_store.delete(document_ids)
         for policy in policies:
+            await self._session.execute(delete(PolicyRule).where(PolicyRule.policy_id == policy.id))
             await self._session.execute(delete(PolicyChunk).where(PolicyChunk.policy_id == policy.id))
             await self._session.execute(delete(HRPolicy).where(HRPolicy.id == policy.id))
         await self._session.commit()
         return len(document_ids)
+
+    async def rules(self, *, rule_type: str | None = None, subject: str | None = None) -> PolicyRuleResponse:
+        rows = await self._repository.list_rules(rule_type=rule_type)
+        policies = {p.id: p for p in await self._repository.list_active()}
+        rules: list[PolicyRuleRead] = []
+        for row in rows:
+            if subject and row.subject != subject:
+                continue
+            policy = policies.get(row.policy_id)
+            if policy is None:
+                continue
+            rules.append(
+                PolicyRuleRead(
+                    policy_id=str(row.policy_id),
+                    policy_title=policy.title,
+                    rule_type=row.rule_type,
+                    subject=row.subject,
+                    value=row.value,
+                    unit=row.unit,
+                    comparison=row.comparison,
+                    period=row.period,
+                    confidence=row.confidence,
+                    source_excerpt=row.source_excerpt,
+                )
+            )
+        return PolicyRuleResponse(rules=rules)
 
     async def reindex(self) -> int:
         chunks = await self._repository.list_active_chunks()
@@ -146,6 +194,25 @@ class KnowledgeService:
             if policy is None:
                 continue
             indexed += await self._vector_store.upsert(_documents(policy, policy_chunks))
+            rules = await self._repository.list_rules(policy_id=policy_id)
+            if not rules:
+                extracted = [
+                    PolicyRule(
+                        policy_id=policy.id,
+                        rule_type=rule.rule_type,
+                        subject=rule.subject,
+                        value=rule.value,
+                        unit=rule.unit,
+                        comparison=rule.comparison,
+                        period=rule.period,
+                        confidence=rule.confidence,
+                        source_excerpt=rule.source_excerpt,
+                    )
+                    for rule in extract_policy_rules(policy.title, "\n".join(c.content for c in policy_chunks))
+                ]
+                if extracted:
+                    await self._repository.replace_rules(policy.id, extracted)
+        await self._session.commit()
         return indexed
 
     async def record_status(

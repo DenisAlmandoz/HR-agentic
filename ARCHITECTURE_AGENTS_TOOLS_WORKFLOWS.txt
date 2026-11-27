@@ -1,0 +1,401 @@
+HR-AGENTIC ARCHITECTURE, AGENTS, TOOLS, WORKFLOWS
+=================================================
+
+Scope
+-----
+This document describes the agentic layer in this repository: supervisor, specialist agents, tools/services, state, routing, execution flow, observability, and evaluation. It is based on the current code in agents/, services/conversation_service/, and related schemas.
+
+High-level architecture
+-----------------------
+- UI/frontend calls the conversation service API (/api/v1/chat).
+- Conversation service builds/wires the graph via agents/factory.py:build_assistant_graph(...).
+- SupervisorAgent (LangGraph StateGraph) orchestrates: context -> supervisor -> collector node -> observe -> supervisor ... -> compose.
+- Specialist collectors:
+  - StructuredQueryAgent: deterministic/LLM-planned structured operations over HR data; may use SqlQueryTool.
+  - PolicyAgent: retrieves policy excerpts/rules via PolicyService/knowledge service.
+  - ReportAgent: builds HRReport from analytics + policy references + exporter.
+- AnswerComposerAgent produces grounded final answer from collected observations/data; optional LLM rewrite with deterministic fallback.
+- Data access is abstracted by providers/services:
+  - AnalyticsProvider / EmployeeAnalyticsService -> HR repositories/HR data service.
+  - PolicyProvider / PolicyService -> policy repository/vector store/knowledge service.
+  - SqlExecutor / AsyncSession -> validated read-only SQL execution.
+
+Agent inventory (how many and names)
+------------------------------------
+Total: 8 agent classes in agents/ (excluding protocols/models/utilities).
+
+Orchestration/runtime agents (7):
+1. SupervisorAgent (agents/supervisor_agent.py)
+   - Role: top-level LangGraph orchestrator. Owns context->supervisor->collector->observe->compose loop, deterministic replanning, state collection.
+   - Inputs: question/session/history/context. Outputs: AgentState with answer/data/trace/citations/observations.
+   - Tools/services used: delegates to other agents; uses ExecutionObserver/EventTimer.
+
+2. QuestionRouterAgent (agents/question_router_agent.py)
+   - Role: classifies route and creates supervisor plan steps.
+   - Inputs: question. Outputs: route (structured/policy/hybrid/report) and SupervisorPlan steps.
+   - Tools/services used: LLMProvider (optional) + deterministic hint/rule logic.
+
+3. StructuredQueryAgent (agents/structured_query_agent.py)
+   - Role: plans and executes structured HR data operations.
+   - Inputs: question or explicit operation. Outputs: ToolResult(plan,data).
+   - Tools/services used: AnalyticsProvider, SqlQueryTool (optional), PolicyProvider (for leave compliance rules), LLMProvider (optional planning).
+
+4. PolicyAgent (agents/policy_agent.py)
+   - Role: retrieves policy evidence for policy/hybrid questions.
+   - Inputs: question, top_k. Outputs: ToolResult(retrieved,citations).
+   - Tools/services used: PolicyProvider.search; ExecutionObserver events.
+
+5. ReportAgent (agents/report_agent.py)
+   - Role: builds multi-section HR report.
+   - Inputs: topic/question. Outputs: HRReport as ToolResult data.
+   - Tools/services used: AnalyticsProvider, PolicyProvider.search, AnalyticsExporter.
+
+6. AnswerComposerAgent (agents/answer_composer_agent.py)
+   - Role: composes grounded final answer from observations/data/citations.
+   - Inputs: AgentState. Outputs: ComposeResult(answer,data,error).
+   - Tools/services used: deterministic summarizers; optional LLMProvider rewrite with grounded prompt and fallback.
+
+7. ConversationContextResolver (agents/memory/resolver.py)
+   - Role: memory/context agent; rewrites follow-up into standalone question and detects clarification needs.
+   - Inputs: question + ConversationContext. Outputs: ContextResolution.
+   - Tools/services used: EntityResolver, LLMProvider (optional), extract_json.
+
+Evaluation-only agent/executor (1, not in production chat graph):
+8. GraphAgentExecutor (agents/evaluation/executor.py)
+   - Role: runs golden evaluation cases through real graph and captures trajectory/outcome.
+   - Tools/services used: GoldenFixture.build_graph, TrajectoryCollector.
+
+Supporting service classes (not agents): EmployeeAnalyticsService, PolicyService, ConversationSummarizer, EntityResolver, telemetry/observability helpers.
+
+Tools and service capabilities
+------------------------------
+Actual tool class (agents/tools): 1
+- SqlQueryTool (agents/tools/sql_query_tool.py)
+  - What it does: plans and executes read-only SQL for questions not covered by named analytics operations.
+  - Planning: deterministic templates first; optional LLM JSON SQL plan; validates before execution.
+  - Safety: SELECT/WITH only, single statement, no comments/forbidden keywords, allowed tables/CTEs only, row limit 1..200.
+  - Execution: AsyncSession wraps as SELECT * FROM (<sql>) LIMIT n; or SqlExecutor.execute_validated in service mode.
+  - Output: SqlResult(question, sql, columns, rows, row_count, error).
+
+Agent-used service "tools/capabilities" (providers/exporters):
+- AnalyticsProvider / EmployeeAnalyticsService
+  - list/get/lookup employees; employee certifications; department/status/headcount counts; expiring certifications; skill matches; active leave; turnover; training completions.
+- PolicyProvider / PolicyService
+  - list_active policies; search vector policy chunks with relevance filtering; rules(rule_type, subject) for curated policy_rules.
+- AnalyticsExporter
+  - export(report payload) for report sink; failures become export_target="export_failed:...".
+- EntityResolver / Conversation memory
+  - resolves entities/pronouns from history/known entities; can request clarification.
+- LLMProvider
+  - optional planning/classification/rewrite; all critical paths have deterministic fallback.
+
+Core files
+----------
+- agents/factory.py                 Graph wiring/dependency injection.
+- agents/supervisor_agent.py        LangGraph supervisor loop, replanning, collection, observation.
+- agents/state.py                   AgentState, AgentTrace, AgentObservation.
+- agents/models.py                  OperationName, QueryPlan, SupervisorPlan, ToolResult, SqlResult, HRReport, ComposeResult.
+- agents/question_router_agent.py   Route classification and step planning.
+- agents/structured_query_agent.py  Structured operation planning and handlers.
+- agents/policy_agent.py            Policy retrieval collector.
+- agents/report_agent.py            HR report builder.
+- agents/answer_composer_agent.py   Deterministic/LLM-grounded answer composition.
+- agents/tools/sql_query_tool.py    Read-only SQL template/LLM planning, validation, execution.
+- agents/services/employee_analytics_service.py  Analytics provider.
+- agents/services/policy_service.py              Policy/rule provider.
+- agents/memory/*                   Conversation context/entity resolution/summarization.
+- agents/telemetry.py, agents/observability.py   Execution events/tracing.
+- agents/evaluation/*               Golden regression execution and scoring.
+
+Deployment/wiring modes
+-----------------------
+build_assistant_graph(...) accepts providers and optional sql_executor:
+- Legacy/in-process mode: providers may wrap local repositories; sql_executor can be AsyncSession.
+- Service mode: providers are HTTP clients to hr-data-service / knowledge-service; sql_executor executes validated SQL in owning service.
+
+AgentState (agents/state.py)
+----------------------------
+AgentState is the mutable graph state (Pydantic StateModel with dict-like access).
+
+Input/context:
+- question: current question (may be resolved by context node).
+- original_question: user question before resolution.
+- session_id: conversation/thread id.
+- history: prior turns.
+- context_summary: summarized conversation context.
+- known_entities: resolved entity references.
+
+Routing/planning:
+- route: structured | policy | hybrid | report | None.
+- steps: planned collector steps, max 4 from router.
+- step_index: current step cursor.
+- next_step: structured | policy | report | done.
+- plan: last structured QueryPlan as dict.
+- replan_count: deterministic replans performed.
+
+Collected evidence:
+- data: latest non-null collector data.
+- collected: step -> data/result payload.
+- trace: list of AgentTrace {agent, step, operation}.
+- retrieved: policy excerpts/hits.
+- citations: policy citations.
+- observations: AgentObservation dicts from observe node.
+- last_result: most recent collector ToolResult before observation.
+
+Output:
+- needs_clarification: context resolver asks user to clarify.
+- clarification: clarification question.
+- answer: final composed answer.
+- error: degraded/error indicator.
+
+AgentObservation
+----------------
+AgentObservation(step, agent, operation, status, summary, data?) where status is:
+- ok: usable data returned.
+- empty: no matching data/rows/excerpts.
+- error: collector/tool execution error.
+- insufficient: data exists but cannot verify requested claim (e.g., compliance comparison missing policy rule).
+
+Supervisor workflow (agents/supervisor_agent.py)
+-----------------------------------------------
+Graph nodes:
+1. context
+   - If ConversationContextResolver exists, resolves pronouns/entities from history/summary/known_entities.
+   - May set needs_clarification + clarification and short-circuit to compose.
+   - Otherwise passes question through.
+
+2. supervisor
+   - First pass (no steps): router.plan(question) -> route, steps (max 4), step_index=0, next_step=steps[0].
+   - Later passes: if step_index+1 < len(steps), advance to next step.
+   - If plan exhausted: deterministic _replan_steps() may append follow-up steps.
+   - Replan limits: MAX_REPLANS=2, MAX_STEPS=6 total. No LLM replanning.
+   - Emits route/replan telemetry events.
+
+3. collector nodes: structured | policy | report
+   - Each calls _run_collector, catches exceptions, records error event, converts exception to ToolResult(data={error:...}).
+   - _collect stores collected[step], appends trace, updates last_result/data/retrieved/citations/plan.
+
+4. observe
+   - Converts last_result into AgentObservation and appends to observations.
+   - Clears last_result.
+   - Observation rules:
+     - data.error -> error.
+     - policy with 0 retrieved -> empty; else ok.
+     - None/[]/{} -> empty.
+     - employee lookup/certifications with no employee/matches -> empty.
+     - rows present but empty -> empty.
+     - leave_compliance/training_gaps: if question asks bypass/exceed/violate/compliant and rows exist but no policy_rules/policy_limit_days -> insufficient.
+     - row_count/employee_count/total_employees present -> ok.
+     - training_completions for gap/percent/department/highest questions -> insufficient (needs gap breakdown).
+     - default -> ok with record count.
+
+5. compose
+   - If clarification set, returns clarification as answer.
+   - Else AnswerComposerAgent.compose(state) returns answer/data/error.
+
+Routing edges
+-------------
+START -> context
+context -> compose if needs_clarification else supervisor
+supervisor conditional: next_step in {structured, policy, report, done}
+structured/policy/report -> observe -> supervisor
+compose -> END
+
+Deterministic replanning
+------------------------
+_replan_steps(state):
+- If hybrid route, ensure both structured and policy executed.
+- For observations with status empty/error/insufficient:
+  - structured failure -> add policy if not executed.
+  - policy failure -> add structured if not executed and question has structured hints.
+- Dedup, only structured/policy, max 2 added.
+- Applied only when within MAX_REPLANS and MAX_STEPS.
+
+QuestionRouterAgent (agents/question_router_agent.py)
+-----------------------------------------------------
+Responsibilities:
+- route(question): structured|policy|hybrid|report.
+- plan(question): SupervisorPlan(route, steps).
+
+Rule-first behavior with optional LLM assist:
+- route(): LLM classification if available; validates route; fallback to _rule_route.
+- plan(): gets route; computes fallback steps. If fallback has >1 step, returns it (hybrid/structured). If LLM available, may propose steps; validates allowed steps and max 4; fallback otherwise.
+
+Rule route precedence:
+1. REPORT_HINTS -> report.
+2. DRAFT_HINTS -> policy.
+3. policy hints and compliance audit -> hybrid.
+4. structured and policy hints -> hybrid, except specific employee leave-balance/profile questions with identifiable employee stay structured.
+5. structured hints -> structured.
+6. default -> policy.
+
+Rule steps:
+- certification + department -> [structured].
+- hybrid -> [structured, policy].
+- report -> [report].
+- policy -> [policy].
+- structured -> [structured].
+
+Hint groups:
+- STRUCTURED_HINTS: employee/profile/lookup, location/position/leave balance/manager/enrollment/counts/certs/skills/turnover/training/department/headcount/compliance terms.
+- POLICY_HINTS: policy/procedure/onboarding/entitlement/leave days/reimbursement/expense/travel/rule.
+- DRAFT_HINTS: draft/write email/message/compose.
+- REPORT_HINTS: hr report/generate a report/full report.
+
+StructuredQueryAgent (agents/structured_query_agent.py)
+-------------------------------------------------------
+Responsibilities:
+- Plan question into QueryPlan(operation, arguments).
+- Execute operation via handler map.
+- Normalize/guard LLM plans and argument allowlist.
+- Tools/capabilities used: AnalyticsProvider handlers, SqlQueryTool (SQL_QUERY/TRAINING_GAPS/templates), PolicyProvider.rules (LEAVE_COMPLIANCE), LLMProvider (optional planning).
+
+Planning flow:
+- If operation passed directly: use it.
+- Else _plan(): LLM JSON plan if available and operation allowed; normalize; fallback to _rule_plan.
+
+Normalization (_normalize_plan / _needs_sql_query):
+- Compliance audit -> LEAVE_COMPLIANCE or TRAINING_GAPS.
+- Training completion/gap/percent questions -> TRAINING_GAPS or TRAINING_COMPLETIONS.
+- Simple "on leave" -> ACTIVE_LEAVE unless balance/manager/location/department detail requested.
+- Unsupported/complex employee-data shapes -> SQL_QUERY.
+- Filters arguments by ALLOWED_ARGUMENTS.
+
+Operation handlers
+------------------
+EMPLOYEE_LOOKUP              -> analytics.lookup_employee(...)
+EMPLOYEE_CERTIFICATIONS      -> analytics.employee_certifications(...)
+SQL_QUERY                    -> SqlQueryTool.execute(question) or sql_tool_unavailable
+CERTIFICATION_COUNTS_BY_DEPARTMENT -> joins department_counts + certification_counts_by_department, computes avg
+DEPARTMENT_COUNTS            -> analytics.department_counts()
+STATUS_COUNTS                -> analytics.status_counts()
+ACTIVE_EMPLOYEE_COUNT        -> analytics.active_employee_count(status)
+HEADCOUNT                    -> analytics.headcount()
+EXPIRING_CERTIFICATIONS      -> analytics.expiring_certifications(within_days)
+SKILL_MATCH                  -> analytics.skill_matches(skills[:10])
+ACTIVE_LEAVE                 -> analytics.active_leave()
+TURNOVER                     -> analytics.turnover()
+TRAINING_COMPLETIONS         -> analytics.training_completions(program_name)
+LEAVE_COMPLIANCE             -> SQL over-allocation rows + PolicyProvider.rules(leave_entitlement, subject) comparison
+TRAINING_GAPS                -> SQL_QUERY handler (gap template/query)
+
+LEAVE_COMPLIANCE details
+------------------------
+- Runs SQL template/query for latest leave balance over-allocation.
+- Detects subject: annual/sick/parental from question.
+- Fetches policy rules from PolicyProvider when available.
+- Adds policy_limit_days, exceeds_policy_limit, exceeds_allocated when limit present.
+- Returns comparison_basis used_days_vs_policy_limit or used_days_vs_allocated_only.
+
+SqlQueryTool (agents/tools/sql_query_tool.py)
+---------------------------------------------
+Purpose: safe read-only SQL for structured questions not covered by named analytics operations.
+
+Inputs: question. Uses LLM for planning when no template and LLM available.
+Execution targets:
+- AsyncSession: executes `SELECT * FROM (<sql>) AS _sql_tool_result LIMIT <row_limit>`.
+- SqlExecutor protocol: execute_validated(sql, row_limit) in owning service.
+
+Safety/validation (_validate_sql):
+- Single statement, no semicolon/comments.
+- Must start with SELECT/WITH.
+- Blocks forbidden keywords (DDL/DML/transaction/copy/grant/etc.) and INTO/OUTFILE/DUMPFILE.
+- Extracts FROM/JOIN tables; allows only ALLOWED_TABLES and CTE names.
+- Row limit clamped 1..200.
+
+Planning:
+- _template_sql() first for common intents: location/position headcount, leave compliance/over-allocation, leave balance, employment type, training gaps, enrollments, manager/reporting lines.
+- LLM plan returns JSON {sql, explanation}; SQL revalidated before use.
+- If no safe plan: SqlResult(error="no_safe_sql_query_available").
+
+Output: SqlResult(question, sql, columns, rows, row_count, error).
+
+PolicyAgent (agents/policy_agent.py)
+------------------------------------
+- Calls PolicyProvider.search(question, top_k=5).
+- Records policy_search telemetry event.
+- Returns ToolResult(retrieved=hits, citations=top 3 PolicyCitation excerpts).
+- On exception: records error event and re-raises; supervisor converts to error observation.
+- Tool/capability used: PolicyProvider.search (vector policy retrieval + relevance filter).
+
+PolicyService / policy data flow
+--------------------------------
+PolicyService.search:
+- vector_store.query(question, top_k).
+- relevant_policy_documents() filters by positive score, best-score threshold, and query/title/content term overlap; narrows to specific title terms when possible.
+- Returns PolicySearchResponse(hits).
+
+PolicyService.rules:
+- repository.list_rules(rule_type, subject) for curated PolicyRule rows.
+- Used by LEAVE_COMPLIANCE for deterministic policy limit comparison.
+
+Knowledge ingestion:
+- vector_database/ingestion/rule_extraction.py extracts deterministic leave entitlement rules from policy text.
+- vector_database/ingestion/pipeline.py and knowledge service persist chunks/rules.
+- /api/v1/knowledge/rules exposes rules; /api/v1/knowledge/search exposes policy search.
+
+ReportAgent (agents/report_agent.py)
+------------------------------------
+- Builds HRReport(topic=question) with concurrent analytics fetches:
+  - department_counts, status_counts, expiring_certifications(90), turnover.
+- Fetches policy references via policies.search(question, top_k=3).
+- Optionally exports through AnalyticsExporter; export failure sets export_target="export_failed:<error>".
+- Returned as ToolResult(data=report.model_dump()).
+- Tools/capabilities used: AnalyticsProvider analytics methods, PolicyProvider.search, AnalyticsExporter.export.
+
+AnswerComposerAgent (agents/answer_composer_agent.py)
+-----------------------------------------------------
+- Tools/capabilities used: deterministic summarizers over AgentState observations; optional LLMProvider rewrite constrained to provided evidence.
+
+Deterministic-first composition:
+- Builds answer from observations/collected structured data and retrieved policy excerpts.
+- Specialized summarizers for employee lookup/certifications, SQL rows, leave compliance, department/status/certification/skill/leave/turnover/training summaries, reports.
+- No-answer/grounding messages:
+  - NO_DIRECT_ANSWER, NO_POLICY_ANSWER, NO_MATCHING_DATA, NO_SAFE_QUERY, NO_INSUFFICIENT_EVIDENCE.
+- Adds insufficiency note when observations contain insufficient.
+- Draft/email requests wrapped in simple email template.
+
+LLM rewrite:
+- Only when LLM available and deterministic answer is not a no-answer message.
+- Prompt constrained to provided HR DB/policy evidence only; no invention.
+- On failure returns deterministic answer with error="llm_composition_unavailable".
+
+Memory layer (agents/memory/*)
+------------------------------
+ConversationContextResolver resolves follow-up questions before routing.
+- Uses history, context_summary, known_entities.
+- EntityResolver can lookup employees by name.
+- Can return clarification when ambiguous (e.g., pronoun with multiple entities).
+- Supervisor stores resolved question/entities and clarification state.
+
+Telemetry/observability
+-----------------------
+- agents/telemetry.py defines ExecutionObserver/EventTimer/EventKind; NullObserver default.
+- agents/observability.py wraps LangGraph and tracks agent/tool/LLM spans where enabled.
+- Supervisor records node timings, route/replan events, collector errors.
+- PolicyAgent records policy_search tool events.
+- SqlQueryTool tracks sql.plan/sql.execute.
+
+Evaluation layer (agents/evaluation/*)
+--------------------------------------
+- Golden dataset: evals/datasets/hr_golden_dataset.json.
+- DatasetLoader validates cases/categories/routes/tools/arguments.
+- GraphAgentExecutor runs real graph against GoldenFixture deterministic DB/vector setup.
+- Scorers: answer correctness, tool selection, tool arguments, trajectory completeness, safety.
+- RegressionRunner executes filtered cases, writes JSON report to evals/results/.
+- Current golden suite includes structured, policy, hybrid, compliance, SQL, and safety cases.
+
+Current known operational checks
+--------------------------------
+- After code changes, rebuild/restart affected Docker services; source code is copied into images.
+- Knowledge rules require migration + reindex/ingest to populate policy_rules.
+- Policy search quality depends on indexed policy chunks and relevance filter.
+- SQL template coverage matters for complex analytics; invalid SQL is rejected and surfaced as no_safe_sql_query.
+- Live LLM availability affects routing/planning/composition; deterministic fallbacks keep behavior grounded.
+
+Key invariants
+--------------
+- Read-only data access: SQL validator + SELECT-only execution.
+- Grounded answers: composer uses collected observations/retrieved policy excerpts; no-answer when evidence missing.
+- Deterministic control plane: replanning is rule-based and bounded.
+- Traceability: route, steps, traces, observations, citations, and data returned in state/response.

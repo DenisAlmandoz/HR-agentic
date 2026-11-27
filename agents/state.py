@@ -17,7 +17,7 @@ class AgentObservation(BaseModel):
     step: str
     agent: str
     operation: str = ""
-    status: Literal["ok", "empty", "error"]
+    status: Literal["ok", "empty", "error", "insufficient"]
     summary: str
     data: dict | list | None = None
 
